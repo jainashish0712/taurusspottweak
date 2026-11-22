@@ -104,7 +104,7 @@ BOOL SGDSPSwitch(NSString *key) {
 
 void SGDSPSetSwitch(NSString *key, BOOL on) {
     if (on && [key isEqualToString:SGKeyDSPReverb] && SGDSPNumber(SGKeyDSPReverbAmount) == 0) {
-        [store() setDouble:SGDSPRangeFor(SGKeyDSPReverbAmount).max forKey:SGKeyDSPReverbAmount];
+        [store() setDouble:SGDSPRangeFor(SGKeyDSPReverbAmount).fallback forKey:SGKeyDSPReverbAmount];
     }
     SGSetEnabled(key, on);
     SGDSPApply(SGDSPEffectOf(key));
@@ -120,8 +120,13 @@ double SGDSPNumber(NSString *key) {
 static NSString *const kReverbCustomPrefix = @"spotifyglass.dsp.reverb.custom";
 
 static NSArray<NSString *> *reverbParamKeys(void) {
-    return @[SGKeyDSPReverbSpace, SGKeyDSPReverbDecayRate, SGKeyDSPReverbBrightness,
-             SGKeyDSPReverbCharacter, SGKeyDSPReverbDistance, SGKeyDSPReverbWidth, SGKeyDSPReverbAmount];
+    static NSArray<NSString *> *keys;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        keys = @[SGKeyDSPReverbSpace, SGKeyDSPReverbDecayRate, SGKeyDSPReverbBrightness,
+                 SGKeyDSPReverbCharacter, SGKeyDSPReverbDistance, SGKeyDSPReverbWidth, SGKeyDSPReverbAmount];
+    });
+    return keys;
 }
 
 static NSDictionary<NSString *, NSNumber *> *reverbDefaultPresetValues(NSInteger presetIndex) {
@@ -130,7 +135,7 @@ static NSDictionary<NSString *, NSNumber *> *reverbDefaultPresetValues(NSInteger
             return @{
                 SGKeyDSPReverbSpace: @2.5,
                 SGKeyDSPReverbDecayRate: @120.0,
-                SGKeyDSPReverbBrightness: @-10.0,
+                SGKeyDSPReverbBrightness: @(-10.0),
                 SGKeyDSPReverbCharacter: @40.0,
                 SGKeyDSPReverbDistance: @35.0,
                 SGKeyDSPReverbWidth: @110.0,

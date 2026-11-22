@@ -27,6 +27,8 @@ void SGDSPEngineSetOutput(SGDSPEngine *engine, double postGainDB, double limiter
 void SGDSPEngineSetCompander(SGDSPEngine *engine, bool on, double timeConstant, const double frequencies[7], const double gains[7]);
 void SGDSPEngineSetBassBoost(SGDSPEngine *engine, bool on, double maxGainDB);
 void SGDSPEngineSetEqualizer(SGDSPEngine *engine, bool on, const double frequencies[15], const double gains[15]);
+#ifndef _SGDSP_REVERB_PARAMS_DEFINED_
+#define _SGDSP_REVERB_PARAMS_DEFINED_
 typedef struct {
     double space;       // s, 0.2 ... 10.0
     double decayRate;   // %, 50 ... 200
@@ -36,6 +38,7 @@ typedef struct {
     double width;       // %, 0 ... 120
     double amount;      // %, 0 ... 100
 } SGDSPReverbParams;
+#endif
 
 void SGDSPEngineSetReverb(SGDSPEngine *engine, bool on, SGDSPReverbParams params);
 void SGDSPEngineSetStereoWide(SGDSPEngine *engine, bool on, double levelPercent);

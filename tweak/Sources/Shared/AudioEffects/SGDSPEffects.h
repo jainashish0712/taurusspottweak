@@ -2,7 +2,19 @@
 #import <stddef.h>
 #import <stdint.h>
 #import "SGDSPFilters.h"
-#import "SGDSPEngine.h"
+
+#ifndef _SGDSP_REVERB_PARAMS_DEFINED_
+#define _SGDSP_REVERB_PARAMS_DEFINED_
+typedef struct {
+    double space;       // 0.2 ... 10.0 s
+    double decayRate;   // 50 ... 200 %
+    double brightness;  // -100 ... +100 %
+    double character;   // 0 ... 100 %
+    double distance;    // 0 ... 100 %
+    double width;       // 0 ... 120 %
+    double amount;      // 0 ... 100 %
+} SGDSPReverbParams;
+#endif
 
 typedef void (*SGDSPRun)(void *state, float *left, float *right, uint32_t frames);
 typedef void (*SGDSPFree)(void *state);

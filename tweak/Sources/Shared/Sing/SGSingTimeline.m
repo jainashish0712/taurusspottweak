@@ -40,7 +40,16 @@ SGSingTimeline *SGSingTimelineCreate(uint32_t capacity, uint32_t reserve) {
     t->dry = calloc((size_t)capacity * 2, sizeof(float));
     t->vocals = calloc((size_t)capacity * 2, sizeof(float));
     if (!t->dry || !t->vocals) { SGSingTimelineDestroy(t); return NULL; }
-    t->room = SGDSPReverbCreate(SGSingSampleRate, 2, 100);
+    SGDSPReverbParams roomParams = {
+        .space = 1.2,
+        .decayRate = 100.0,
+        .brightness = 0.0,
+        .character = 20.0,
+        .distance = 20.0,
+        .width = 100.0,
+        .amount = 100.0,
+    };
+    t->room = SGDSPReverbCreate(SGSingSampleRate, roomParams);
     atomic_store(&t->distanceBits, floatBits(1.5f));
     atomic_store(&t->roomBits, floatBits(0.25f));
     atomic_store(&t->widthBits, floatBits(1.1f));

@@ -27,12 +27,8 @@ static OSStatus pull(void *refCon, AudioUnitRenderActionFlags *flags, const Audi
 }
 
 SGDSPReverb *SGDSPReverbCreate(double rate, SGDSPReverbParams params) {
-    AudioComponentDescription description = {kAudioUnitType_Effect, 'Fp-R', 'FabF', 0, 0};
+    AudioComponentDescription description = {kAudioUnitType_Effect, kAudioUnitSubType_Reverb2, kAudioUnitManufacturer_Apple, 0, 0};
     AudioComponent component = AudioComponentFindNext(NULL, &description);
-    if (!component) {
-        description = (AudioComponentDescription){kAudioUnitType_Effect, kAudioUnitSubType_Reverb2, kAudioUnitManufacturer_Apple, 0, 0};
-        component = AudioComponentFindNext(NULL, &description);
-    }
     SGDSPReverb *reverb = component ? calloc(1, sizeof *reverb) : NULL;
     if (!reverb) return NULL;
     if (AudioComponentInstanceNew(component, &reverb->unit) != noErr) {
