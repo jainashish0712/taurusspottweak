@@ -2,6 +2,7 @@
 #import <stddef.h>
 #import <stdint.h>
 #import "SGDSPFilters.h"
+#import "SGDSPEngine.h"
 
 typedef void (*SGDSPRun)(void *state, float *left, float *right, uint32_t frames);
 typedef void (*SGDSPFree)(void *state);
@@ -50,11 +51,10 @@ SGDSPCrossfeed *SGDSPCrossfeedCreate(double rate, int preset);
 void SGDSPCrossfeedSet(SGDSPCrossfeed *crossfeed, int preset);
 void SGDSPCrossfeedRun(void *crossfeed, float *left, float *right, uint32_t frames);
 
-// preset: an index of SGDSPReverbPresetCount. NULL when the unit could not be made.
-enum { SGDSPReverbPresetCount = 9 };
+enum { SGDSPReverbPresetCount = 3 };
 typedef struct SGDSPReverb SGDSPReverb;
-SGDSPReverb *SGDSPReverbCreate(double rate, int preset, double amount);
-void SGDSPReverbSet(SGDSPReverb *reverb, int preset, double amount);
+SGDSPReverb *SGDSPReverbCreate(double rate, SGDSPReverbParams params);
+void SGDSPReverbSet(SGDSPReverb *reverb, SGDSPReverbParams params);
 void SGDSPReverbRun(void *reverb, float *left, float *right, uint32_t frames);
 void SGDSPReverbFree(void *reverb);
 

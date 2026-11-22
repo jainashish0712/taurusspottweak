@@ -65,7 +65,7 @@ static NSDictionary<NSString *, id> *builtInValues(NSInteger index) {
                          SGKeyDSPCompanderTime: @0.3, SGKeyDSPEqualizer: @YES,
                          SGKeyDSPEqualizerGains: @[@-6, @-5, @-4, @-2, @-1, @0, @0, @0, @0, @0, @0, @0, @-1, @-2, @-2],
                          SGKeyDSPPostGain: @3, SGKeyDSPLimiterThreshold: @-3};
-        case 3: return @{SGKeyDSPReverb: @YES, SGKeyDSPReverbPreset: @7, SGKeyDSPReverbAmount: @40,
+        case 3: return @{SGKeyDSPReverb: @YES, SGKeyDSPReverbPreset: @0, SGKeyDSPReverbAmount: @40,
                          SGKeyDSPStereoWide: @YES, SGKeyDSPStereoWideLevel: @65};
         case 4: return @{SGKeyDSPTube: @YES, SGKeyDSPTubeDrive: @6, SGKeyDSPEqualizer: @YES, SGKeyDSPEqualizerGains: equalizer(@"Warm")};
         case 5: return @{SGKeyDSPCrossfeed: @YES, SGKeyDSPCrossfeedMode: @2, SGKeyDSPEqualizer: @YES,

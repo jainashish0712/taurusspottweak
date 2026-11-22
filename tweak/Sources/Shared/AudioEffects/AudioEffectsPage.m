@@ -150,8 +150,15 @@ static NSArray<SGDSPEffect *> *effects(void) {
             fileRow(@"DDC file", SGDSPFileDDC),
         ]),
         effect(SGKeyDSPLiveprog, @"Liveprog", @"Effects written as EEL scripts", @"chevron.left.forwardslash.chevron.right", liveprogRows()),
-        effect(SGKeyDSPReverb, @"Reverb", @"A room around the music", @"building.columns", @[
-            choice(@"Room", SGKeyDSPReverbPreset, SGDSPReverbPresetNames()),
+        effect(SGKeyDSPReverb, @"Reverb", @"Acoustic space modelling", @"building.columns", @[
+            choice(@"Preset", SGKeyDSPReverbPreset, SGDSPReverbPresetNames()),
+            slider(@"Space", SGKeyDSPReverbSpace, @" s"),
+            slider(@"Decay rate", SGKeyDSPReverbDecayRate, @"%"),
+            slider(@"Brightness", SGKeyDSPReverbBrightness, @"%"),
+            slider(@"Character", SGKeyDSPReverbCharacter, @"%"),
+            slider(@"Distance", SGKeyDSPReverbDistance, @"%"),
+            slider(@"Width", SGKeyDSPReverbWidth, @"%"),
+            slider(@"Mix", SGKeyDSPReverbAmount, @"%"),
         ]),
         effect(SGKeyDSPStereoWide, @"Stereo widening", @"A wider or narrower stereo image", @"arrow.left.and.right", @[
             width,

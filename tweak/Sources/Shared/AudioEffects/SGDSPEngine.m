@@ -397,18 +397,18 @@ void SGDSPEngineSetEqualizer(SGDSPEngine *engine, bool on, const double frequenc
     install(engine, SlotEqualizer, SGDSPEqualizerCreate(bands));
 }
 
-void SGDSPEngineSetReverb(SGDSPEngine *engine, bool on, int preset, double amount) {
+void SGDSPEngineSetReverb(SGDSPEngine *engine, bool on, SGDSPReverbParams params) {
     if (!on) {
         install(engine, SlotReverb, NULL);
         return;
     }
     SGDSPReverb *reverb = running(engine, SlotReverb);
     if (reverb) {
-        SGDSPReverbSet(reverb, preset, amount);
+        SGDSPReverbSet(reverb, params);
         done(engine);
         return;
     }
-    install(engine, SlotReverb, SGDSPReverbCreate(engine->rate, preset, amount));
+    install(engine, SlotReverb, SGDSPReverbCreate(engine->rate, params));
 }
 
 void SGDSPEngineSetStereoWide(SGDSPEngine *engine, bool on, double levelPercent) {

@@ -22,8 +22,14 @@ static const SGDSPNumberKey kNumbers[] = {
     {SGKeyDSPCompanderTime,     {0.05, 0.5, 0.2, 0.01}},
     {SGKeyDSPBassGain,          {1, 15, 6, 0.5}},
     {SGKeyDSPConvolverMode,     {0, 2, 0, 1}},
-    {SGKeyDSPReverbPreset,      {0, 8, 5, 1}},     // Plate
-    {SGKeyDSPReverbAmount,      {0, 100, 0, 1}},
+    {SGKeyDSPReverbPreset,      {0, 2, 0, 1}},     // Custom 1, Custom 2, Custom 3
+    {SGKeyDSPReverbAmount,      {0, 100, 30, 1}},
+    {SGKeyDSPReverbSpace,       {0.2, 10.0, 1.5, 0.1}},
+    {SGKeyDSPReverbDecayRate,   {50, 200, 100, 1}},
+    {SGKeyDSPReverbBrightness,  {-100, 100, 0, 1}},
+    {SGKeyDSPReverbCharacter,   {0, 100, 25, 1}},
+    {SGKeyDSPReverbDistance,    {0, 100, 20, 1}},
+    {SGKeyDSPReverbWidth,       {0, 120, 100, 1}},
     {SGKeyDSPStereoWideLevel,   {0, 100, 60, 1}},
     {SGKeyDSPCrossfeedMode,     {0, 2, 2, 1}},     // libbs2b's own default
     {SGKeyDSPTubeDrive,         {0, 18, 4, 0.5}},
@@ -111,9 +117,66 @@ double SGDSPNumber(NSString *key) {
     return MAX(range.min, MIN(range.max, [value doubleValue]));
 }
 
+static NSString *const kReverbCustomPrefix = @"spotifyglass.dsp.reverb.custom";
+
+static NSArray<NSString *> *reverbParamKeys(void) {
+    return @[SGKeyDSPReverbSpace, SGKeyDSPReverbDecayRate, SGKeyDSPReverbBrightness,
+             SGKeyDSPReverbCharacter, SGKeyDSPReverbDistance, SGKeyDSPReverbWidth, SGKeyDSPReverbAmount];
+}
+
+static NSDictionary<NSString *, NSNumber *> *reverbDefaultPresetValues(NSInteger presetIndex) {
+    switch (presetIndex) {
+        case 1: // Custom 2
+            return @{
+                SGKeyDSPReverbSpace: @2.5,
+                SGKeyDSPReverbDecayRate: @120.0,
+                SGKeyDSPReverbBrightness: @-10.0,
+                SGKeyDSPReverbCharacter: @40.0,
+                SGKeyDSPReverbDistance: @35.0,
+                SGKeyDSPReverbWidth: @110.0,
+                SGKeyDSPReverbAmount: @30.0,
+            };
+        case 2: // Custom 3
+            return @{
+                SGKeyDSPReverbSpace: @5.0,
+                SGKeyDSPReverbDecayRate: @150.0,
+                SGKeyDSPReverbBrightness: @20.0,
+                SGKeyDSPReverbCharacter: @60.0,
+                SGKeyDSPReverbDistance: @50.0,
+                SGKeyDSPReverbWidth: @120.0,
+                SGKeyDSPReverbAmount: @35.0,
+            };
+        default: // Custom 1
+            return @{
+                SGKeyDSPReverbSpace: @1.2,
+                SGKeyDSPReverbDecayRate: @100.0,
+                SGKeyDSPReverbBrightness: @0.0,
+                SGKeyDSPReverbCharacter: @20.0,
+                SGKeyDSPReverbDistance: @20.0,
+                SGKeyDSPReverbWidth: @100.0,
+                SGKeyDSPReverbAmount: @25.0,
+            };
+    }
+}
+
 void SGDSPSetNumber(NSString *key, double value) {
     SGDSPRange range = SGDSPRangeFor(key);
-    [store() setDouble:MAX(range.min, MIN(range.max, value)) forKey:key];
+    double clamped = MAX(range.min, MIN(range.max, value));
+    [store() setDouble:clamped forKey:key];
+    if ([key isEqualToString:SGKeyDSPReverbPreset]) {
+        NSInteger presetIndex = (NSInteger)lround(clamped);
+        NSDictionary<NSString *, NSNumber *> *defaults = reverbDefaultPresetValues(presetIndex);
+        for (NSString *paramKey in reverbParamKeys()) {
+            NSString *slotKey = [NSString stringWithFormat:@"%@.%ld.%@", kReverbCustomPrefix, (long)presetIndex, paramKey];
+            id saved = [store() objectForKey:slotKey];
+            double paramVal = [saved isKindOfClass:NSNumber.class] ? [saved doubleValue] : defaults[paramKey].doubleValue;
+            [store() setDouble:paramVal forKey:paramKey];
+        }
+    } else if ([reverbParamKeys() containsObject:key]) {
+        NSInteger presetIndex = (NSInteger)lround(SGDSPNumber(SGKeyDSPReverbPreset));
+        NSString *slotKey = [NSString stringWithFormat:@"%@.%ld.%@", kReverbCustomPrefix, (long)presetIndex, key];
+        [store() setDouble:clamped forKey:slotKey];
+    }
     SGDSPApply(SGDSPEffectOf(key));
 }
 
@@ -187,7 +250,7 @@ NSArray<NSString *> *SGDSPCrossfeedModeNames(void) {
 }
 
 NSArray<NSString *> *SGDSPReverbPresetNames(void) {
-    return @[@"Ambience", @"Small room", @"Medium room", @"Large room", @"Chamber", @"Plate", @"Small hall", @"Large hall", @"Cathedral"];
+    return @[@"Custom 1", @"Custom 2", @"Custom 3"];
 }
 
 NSArray<NSString *> *SGDSPEqualizerPresetNames(void) {

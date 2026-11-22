@@ -27,8 +27,17 @@ void SGDSPEngineSetOutput(SGDSPEngine *engine, double postGainDB, double limiter
 void SGDSPEngineSetCompander(SGDSPEngine *engine, bool on, double timeConstant, const double frequencies[7], const double gains[7]);
 void SGDSPEngineSetBassBoost(SGDSPEngine *engine, bool on, double maxGainDB);
 void SGDSPEngineSetEqualizer(SGDSPEngine *engine, bool on, const double frequencies[15], const double gains[15]);
-// preset: an index of SGDSPReverbPresetCount.
-void SGDSPEngineSetReverb(SGDSPEngine *engine, bool on, int preset, double amount);
+typedef struct {
+    double space;       // s, 0.2 ... 10.0
+    double decayRate;   // %, 50 ... 200
+    double brightness;  // %, -100 ... +100
+    double character;   // %, 0 ... 100
+    double distance;    // %, 0 ... 100
+    double width;       // %, 0 ... 120
+    double amount;      // %, 0 ... 100
+} SGDSPReverbParams;
+
+void SGDSPEngineSetReverb(SGDSPEngine *engine, bool on, SGDSPReverbParams params);
 void SGDSPEngineSetStereoWide(SGDSPEngine *engine, bool on, double levelPercent);
 // preset: an index of SGDSPCrossfeedPresetCount, lightest first.
 void SGDSPEngineSetCrossfeed(SGDSPEngine *engine, bool on, int preset);

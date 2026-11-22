@@ -38,7 +38,13 @@
 
 #define SGKeyDSPReverb                  @"spotifyglass.dsp.reverb"
 #define SGKeyDSPReverbPreset            @"spotifyglass.dsp.reverb.preset"       // SGDSPReverbPresetNames index
-#define SGKeyDSPReverbAmount            @"spotifyglass.dsp.reverb.amount"       // percent of the preset's wet mix
+#define SGKeyDSPReverbAmount            @"spotifyglass.dsp.reverb.amount"       // percent wet mix
+#define SGKeyDSPReverbSpace             @"spotifyglass.dsp.reverb.space"        // s, room size & base decay
+#define SGKeyDSPReverbDecayRate         @"spotifyglass.dsp.reverb.decay"        // percent of Space decay
+#define SGKeyDSPReverbBrightness        @"spotifyglass.dsp.reverb.brightness"   // percent, high frequency absorption
+#define SGKeyDSPReverbCharacter         @"spotifyglass.dsp.reverb.character"    // percent, modulation & echoes
+#define SGKeyDSPReverbDistance          @"spotifyglass.dsp.reverb.distance"     // percent, source distance & predelay
+#define SGKeyDSPReverbWidth             @"spotifyglass.dsp.reverb.width"        // percent, stereo width
 
 #define SGKeyDSPStereoWide              @"spotifyglass.dsp.wide"
 #define SGKeyDSPStereoWideLevel         @"spotifyglass.dsp.wide.level"          // percent, 50 leaving the width as it is

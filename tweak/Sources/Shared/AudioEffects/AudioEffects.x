@@ -335,9 +335,18 @@ static void applyEffect(SGDSPEngine *engine, NSString *effect) {
         what = [NSString stringWithFormat:@"Liveprog %@%@%@", onOff(on), on ? @", " : @"", on ? [NSString stringWithFormat:@"%@ compiled in %.0f ms",
                 path.lastPathComponent, (CFAbsoluteTimeGetCurrent() - start) * 1000] : @""];
     } else if ([effect isEqualToString:SGKeyDSPReverb]) {
-        double amount = SGDSPNumber(SGKeyDSPReverbAmount);
-        SGDSPEngineSetReverb(engine, on, (int)SGDSPNumber(SGKeyDSPReverbPreset), amount);
-        what = [NSString stringWithFormat:@"reverb %@, %@ at %.0f%%", onOff(on), choice(SGDSPReverbPresetNames(), SGKeyDSPReverbPreset), amount];
+        SGDSPReverbParams params = {
+            .space = SGDSPNumber(SGKeyDSPReverbSpace),
+            .decayRate = SGDSPNumber(SGKeyDSPReverbDecayRate),
+            .brightness = SGDSPNumber(SGKeyDSPReverbBrightness),
+            .character = SGDSPNumber(SGKeyDSPReverbCharacter),
+            .distance = SGDSPNumber(SGKeyDSPReverbDistance),
+            .width = SGDSPNumber(SGKeyDSPReverbWidth),
+            .amount = SGDSPNumber(SGKeyDSPReverbAmount),
+        };
+        SGDSPEngineSetReverb(engine, on, params);
+        what = [NSString stringWithFormat:@"reverb %@ (%@): space %.1fs, decay %.0f%%, bright %+.0f%%, char %.0f%%, dist %.0f%%, width %.0f%%, mix %.0f%%",
+                onOff(on), choice(SGDSPReverbPresetNames(), SGKeyDSPReverbPreset), params.space, params.decayRate, params.brightness, params.character, params.distance, params.width, params.amount];
     } else if ([effect isEqualToString:SGKeyDSPStereoWide]) {
         double level = SGDSPNumber(SGKeyDSPStereoWideLevel);
         SGDSPEngineSetStereoWide(engine, on, level);

@@ -1,24 +1,8 @@
 #import "SGDSPEffects.h"
 #import <AudioToolbox/AudioToolbox.h>
+#import <math.h>
 #import <stdlib.h>
 #import <string.h>
-
-typedef struct {
-    float mix, minDelay, maxDelay, decay, decayHigh, density;
-} Preset;
-
-// Ambience, small room, medium room, large room, chamber, plate, small hall, large hall, cathedral.
-static const Preset kPresets[SGDSPReverbPresetCount] = {
-    {12, 0.002f, 0.012f, 0.35f, 0.20f, 400},
-    {18, 0.004f, 0.020f, 0.55f, 0.30f, 400},
-    {22, 0.006f, 0.032f, 0.90f, 0.50f, 400},
-    {24, 0.008f, 0.045f, 1.40f, 0.75f, 400},
-    {25, 0.005f, 0.030f, 1.20f, 0.90f, 600},
-    {22, 0.001f, 0.010f, 1.80f, 1.60f, 800},
-    {25, 0.012f, 0.060f, 1.90f, 1.00f, 400},
-    {28, 0.020f, 0.095f, 3.00f, 1.60f, 400},
-    {30, 0.030f, 0.150f, 6.50f, 3.00f, 400},
-};
 
 struct SGDSPReverb {
     AudioUnit unit;
@@ -28,6 +12,7 @@ struct SGDSPReverb {
         AudioBufferList list;
         AudioBuffer second;
     } output;
+    SGDSPReverbParams params;
 };
 
 static OSStatus pull(void *refCon, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, UInt32 bus, UInt32 frames,
@@ -41,9 +26,13 @@ static OSStatus pull(void *refCon, AudioUnitRenderActionFlags *flags, const Audi
     return noErr;
 }
 
-SGDSPReverb *SGDSPReverbCreate(double rate, int preset, double amount) {
-    AudioComponentDescription description = {kAudioUnitType_Effect, kAudioUnitSubType_Reverb2, kAudioUnitManufacturer_Apple, 0, 0};
+SGDSPReverb *SGDSPReverbCreate(double rate, SGDSPReverbParams params) {
+    AudioComponentDescription description = {kAudioUnitType_Effect, 'Fp-R', 'FabF', 0, 0};
     AudioComponent component = AudioComponentFindNext(NULL, &description);
+    if (!component) {
+        description = (AudioComponentDescription){kAudioUnitType_Effect, kAudioUnitSubType_Reverb2, kAudioUnitManufacturer_Apple, 0, 0};
+        component = AudioComponentFindNext(NULL, &description);
+    }
     SGDSPReverb *reverb = component ? calloc(1, sizeof *reverb) : NULL;
     if (!reverb) return NULL;
     if (AudioComponentInstanceNew(component, &reverb->unit) != noErr) {
@@ -67,20 +56,43 @@ SGDSPReverb *SGDSPReverbCreate(double rate, int preset, double amount) {
         return NULL;
     }
     reverb->output.list.mNumberBuffers = 2;
-    SGDSPReverbSet(reverb, preset, amount);
+    SGDSPReverbSet(reverb, params);
     // The unit sets itself up on its first render, allocating: that render is a block of silence, here.
     float silence[2][kSGDSPEffectMaxFrames] = {{0}};
     SGDSPReverbRun(reverb, silence[0], silence[1], kSGDSPEffectMaxFrames);
     return reverb;
 }
 
-void SGDSPReverbSet(SGDSPReverb *reverb, int preset, double amount) {
-    const Preset *p = &kPresets[preset < 0 ? 0 : preset >= SGDSPReverbPresetCount ? SGDSPReverbPresetCount - 1 : preset];
-    float level = (float)(amount < 0 ? 0 : amount > 100 ? 100 : amount) / 100.0f;
+void SGDSPReverbSet(SGDSPReverb *reverb, SGDSPReverbParams params) {
+    reverb->params = params;
+    float space = (float)fmax(0.2, fmin(10.0, params.space));
+    float decayRate = (float)fmax(50.0, fmin(200.0, params.decayRate)) / 100.0f;
+    float decay = space * decayRate;
+    decay = fmaxf(0.1f, fminf(decay, 20.0f));
+
+    // Brightness: -100% (dark, high absorption) to +100% (bright, sustained highs).
+    float brightFactor = (float)pow(2.0, fmax(-100.0, fmin(100.0, params.brightness)) / 50.0);
+    float decayNyquist = fmaxf(0.001f, fminf(decay * brightFactor * 0.5f, decay));
+
+    // Distance: 0% to 100%, scaling reflection arrival and predelay window.
+    float dist = (float)fmax(0.0, fmin(100.0, params.distance)) / 100.0f;
+    float minDelay = 0.001f + dist * 0.030f;
+    float maxDelay = 0.010f + dist * 0.080f;
+
+    // Character: 0% to 100%, reflection randomization & diffusion.
+    float character = (float)fmax(0.0, fmin(100.0, params.character)) / 100.0f;
+    float randomize = 100.0f + character * 900.0f;
+
+    float mix = (float)fmax(0.0, fmin(100.0, params.amount));
+
     const struct { AudioUnitParameterID id; float value; } values[] = {
-        {kReverb2Param_DryWetMix, p->mix * level}, {kReverb2Param_Gain, 0}, {kReverb2Param_MinDelayTime, p->minDelay},
-        {kReverb2Param_MaxDelayTime, p->maxDelay}, {kReverb2Param_DecayTimeAt0Hz, p->decay},
-        {kReverb2Param_DecayTimeAtNyquist, p->decayHigh}, {kReverb2Param_RandomizeReflections, p->density},
+        {kReverb2Param_DryWetMix, mix},
+        {kReverb2Param_Gain, 0.0f},
+        {kReverb2Param_MinDelayTime, minDelay},
+        {kReverb2Param_MaxDelayTime, maxDelay},
+        {kReverb2Param_DecayTimeAt0Hz, decay},
+        {kReverb2Param_DecayTimeAtNyquist, decayNyquist},
+        {kReverb2Param_RandomizeReflections, randomize},
     };
     for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
         AudioUnitSetParameter(reverb->unit, values[i].id, kAudioUnitScope_Global, 0, values[i].value, 0);
@@ -102,6 +114,17 @@ void SGDSPReverbRun(void *state, float *left, float *right, uint32_t frames) {
     } else {
         if (reverb->output.list.mBuffers[0].mData != left) memcpy(left, reverb->output.list.mBuffers[0].mData, frames * sizeof(float));
         if (reverb->output.list.mBuffers[1].mData != right) memcpy(right, reverb->output.list.mBuffers[1].mData, frames * sizeof(float));
+
+        // Mid/Side stereo width processing (0% mono to 120% extended stereo)
+        float widthScale = (float)fmax(0.0, fmin(120.0, reverb->params.width)) / 100.0f;
+        if (fabsf(widthScale - 1.0f) > 0.001f) {
+            for (uint32_t i = 0; i < frames; i++) {
+                float mid = 0.5f * (left[i] + right[i]);
+                float side = 0.5f * (left[i] - right[i]) * widthScale;
+                left[i] = mid + side;
+                right[i] = mid - side;
+            }
+        }
     }
     reverb->sampleTime += frames;
 }
