@@ -21,18 +21,16 @@ build:    ## FLEX + glass IPA into out/
 	bash ./scripts/pipeline.sh $(IPA) $(SAFARI_ARG)
 release:  ## glass only, no FLEX
 	bash ./scripts/pipeline.sh $(IPA) $(SAFARI_ARG) --no-flex
-tweak:    ## build spotifyglass.dylib and .deb only into out/ (no IPA)
+tweak:    ## build spotifyglass.dylib into out/ (no IPA)
 	@mkdir -p out
 	@if [ ! -f tweak/Sources/Shared/Flags/SGFlagList.m ]; then \
 		mkdir -p tweak/Sources/Shared/Flags; \
 		printf '// Stub\n#import "Flags.h"\n\nconst SGFlagDef SGFlagTable[] = {};\nconst NSUInteger SGFlagCount = 0;\n' > tweak/Sources/Shared/Flags/SGFlagList.m; \
 	fi
-	env -u MAKELEVEL gmake -C tweak clean package
+	env -u MAKELEVEL gmake -C tweak clean all
 	@cp "$$(find tweak/.theos -name 'spotifyglass.dylib' | head -1)" out/spotifyglass.dylib
 	@python3 scripts/patch-dylib.py out/spotifyglass.dylib
 	@command -v ldid >/dev/null 2>&1 && ldid -S out/spotifyglass.dylib 2>/dev/null || true
-	@[ -f tweak/spotifyglass.plist ] && cp tweak/spotifyglass.plist out/spotifyglass.plist || true
-	@cp tweak/packages/*.deb out/ 2>/dev/null || true
 	@echo "==> tweak built into out/spotifyglass.dylib (patched for LiveContainer/sideloading)"
 install:  ## build, sign with your certificate, push to the phone on USB (FLEX=1 to take FLEX too)
 	bash ./scripts/pipeline.sh $(IPA) $(SAFARI_ARG) --install $(FLEX_ARG) --name "$(DEV_NAME)" --icon "$(DEV_ICON)" -o out/Taurus.dev.ipa

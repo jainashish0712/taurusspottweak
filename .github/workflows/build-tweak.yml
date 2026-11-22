@@ -1,13 +1,17 @@
-name: Build Tweak (.dylib & .deb)
+name: Build Tweak (.dylib)
 
 on:
   push:
+    branches: [main, master]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       ipa_url:
         description: "Optional direct link to a decrypted Spotify IPA (for full remote flags table)"
         required: false
         type: string
+  release:
+    types: [published]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,6 +23,8 @@ env:
 jobs:
   build:
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -37,9 +43,9 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install make dpkg ldid
+          brew install make ldid
 
-      - name: Build Tweak (.dylib & .deb)
+      - name: Build Tweak (.dylib)
         run: |
           if [ -n "${{ inputs.ipa_url }}" ]; then
             mkdir -p ipa
@@ -48,12 +54,15 @@ jobs:
           fi
           make tweak
 
-      - name: Upload Tweak Artifacts
+      - name: Upload Tweak Artifact
         uses: actions/upload-artifact@v5
         with:
-          name: spotifyglass-tweak
-          path: |
-            out/spotifyglass.dylib
-            out/spotifyglass.plist
-            out/*.deb
+          name: spotifyglass.dylib
+          path: out/spotifyglass.dylib
           if-no-files-found: error
+
+      - name: Upload to GitHub Release
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/spotifyglass.dylib
