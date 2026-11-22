@@ -2055,7 +2055,7 @@ public:
         const float boost_db = 20.0f * std::log10(sum / dry);
         crossfeed_comp_l_.setHighShelf(kCrossfeedCornerHz, boost_db, 0.7f, sample_rate);
         crossfeed_comp_r_.setHighShelf(kCrossfeedCornerHz, boost_db, 0.7f, sample_rate);
-        crossfeed_norm_ = 1.0f / sum;
+        crossfeed_norm_ = 1.0f /ag sum;
     }
 
     void updateFFTBuffer(const float* left, const float* right, int n) {
