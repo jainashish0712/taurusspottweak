@@ -424,12 +424,33 @@ static BOOL isNowPlayingBar(UIView *view) {
     if (isNowPlayingBar((UIView *)self)) return %orig;
     return ((UISlider *)self == sg_seekSlider && seekHeld()) || %orig;
 }
+- (void)layoutSubviews {
+    %orig;
+    if (isNowPlayingBar((UIView *)self)) return;
+    UISlider *slider = (UISlider *)self;
+    CGFloat height = slider.isTracking ? kSeekTrackHeld : kSeekTrackRest;
+    CGFloat radius = height / 2.0;
+    for (UIView *sub in slider.subviews) {
+        if (sub.bounds.size.height > 0 && sub.bounds.size.height <= kSeekTrackHeld + 8) {
+            sub.layer.cornerRadius = radius;
+            sub.layer.cornerCurve = kCACornerCurveContinuous;
+            sub.clipsToBounds = YES;
+        }
+        for (UIView *child in sub.subviews) {
+            if (child.bounds.size.height > 0 && child.bounds.size.height <= kSeekTrackHeld + 8) {
+                child.layer.cornerRadius = radius;
+                child.layer.cornerCurve = kCACornerCurveContinuous;
+                child.clipsToBounds = YES;
+            }
+        }
+    }
+}
 - (CGRect)trackRectForBounds:(CGRect)bounds {
     if (isNowPlayingBar((UIView *)self)) return %orig;
     CGRect track = %orig;
     UISlider *slider = (UISlider *)self;
     CGFloat height = slider.isTracking ? kSeekTrackHeld : kSeekTrackRest, midY = CGRectGetMidY(track);
-    return CGRectMake(0, midY - height / 2, bounds.size.width, height);
+    return CGRectMake(5.0, midY - height / 2, MAX(0, bounds.size.width - 10.0), height);
 }
 - (CGRect)thumbRectForBounds:(CGRect)bounds trackRect:(CGRect)rect value:(float)value {
     if (isNowPlayingBar((UIView *)self)) return %orig;
