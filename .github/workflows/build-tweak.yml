@@ -1,9 +1,9 @@
 name: Build Tweak (.dylib)
 
 on:
+  # Every branch push builds; tag pushes do not (a published release does, once).
   push:
-    branches: [main, master]
-    tags: ['v*']
+    branches: ['**']
   workflow_dispatch:
     inputs:
       ipa_url:
@@ -20,11 +20,12 @@ concurrency:
 env:
   THEOS: ${{ github.workspace }}/theos
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-latest
-    permissions:
-      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -46,10 +47,12 @@ jobs:
           brew install make ldid
 
       - name: Build Tweak (.dylib)
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
         run: |
-          if [ -n "${{ inputs.ipa_url }}" ]; then
+          if [ -n "$IPA_URL" ]; then
             mkdir -p ipa
-            curl -fsSL "${{ inputs.ipa_url }}" -o ipa/spotify.ipa
+            curl -fsSL "$IPA_URL" -o ipa/spotify.ipa
             python3 scripts/extract-flags.py ipa/spotify.ipa
           fi
           make tweak
@@ -61,8 +64,19 @@ jobs:
           path: out/spotifyglass.dylib
           if-no-files-found: error
 
-      - name: Upload to GitHub Release
-        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  # Only this job can write, and only for a published release.
+  release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
         with:
-          files: out/spotifyglass.dylib
+          name: spotifyglass.dylib
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" spotifyglass.dylib --clobber --repo "$GITHUB_REPOSITORY"

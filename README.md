@@ -56,7 +56,7 @@ Add the release source to [SideStore or Feather](https://raw.githubusercontent.c
 
 Bring a decrypted **Spotify 9.1.78 or 9.1.90** IPA; you get an unsigned
 `Taurus-<mod version>.ipa` to sign with SideStore, Feather or any certificate signer. Each
-[release](https://github.com/samj-exe/taurus/releases) also carries the tweak's `.deb`.
+[release](https://github.com/samj-exe/taurus/releases) also carries the tweak's `spotifyglass.dylib`.
 
 #### Build with GitHub Actions (recommended)
 
