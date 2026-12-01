@@ -23,6 +23,7 @@ CFLAGS := -target $(TARGET) -O2 -g -w -fvisibility=hidden -DEEL_TARGET_PORTABLE 
           -Ieel2-parser -Iwdl/eel2 $(if $(SANITIZE),-fsanitize=$(SANITIZE) -fno-omit-frame-pointer)
 
 SOURCES := libbs2b/bs2b.c wdl/eel2/nseel-compiler.c wdl/eel2/nseel-eval.c wdl/eel2/nseel-ram.c eel2-parser/nseel-parse.c
+# sndfilter/reverb.c is parked (README.md); the reverb is Geode, header-only, built with the tweak.
 OBJECTS := $(patsubst %.c,$(BUILD)/%.o,$(SOURCES))
 HEADERS := $(wildcard libbs2b/*.h wdl/*.h wdl/eel2/*.h eel2-parser/*.h)
 
