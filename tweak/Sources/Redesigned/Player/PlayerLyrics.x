@@ -33,6 +33,7 @@
 #import "Shared/Sing/SGSingController.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LocalFiles/LocalFiles.h"
+#import "Shared/Player/PlayerState.h"
 #import "Player.h"
 
 static const CGFloat kThumbSide = 72;          // the cover once the lyrics are up
@@ -55,7 +56,7 @@ static const CGFloat kLivingHeight = 200;
 // The lines on their own: the controls under them fade after this long without a touch.
 static const NSTimeInterval kRest = 4;
 
-static char kOverlayKey, kPlateKey, kTitleKey, kStackKey;
+static char kOverlayKey, kPlateKey, kTitleKey, kArtistKey, kStackKey;
 static BOOL sg_open;
 static BOOL sg_moving;                      // the transition is in flight, so no layout pass may re-place it
 static __weak UIView *sg_host;              // SPTNowPlayingView
@@ -277,6 +278,42 @@ BOOL SGRPlayerLyricsOpen(void) {
     return sg_open;
 }
 
+// The lines stop where the controls start. The stage only reaches past them where they are away, faded with
+// the lines alone, and a player that could not be measured keeps the stage at the height it last had, which is
+// the height the controls gave up while they were gone. A mask on the stage rather than a shorter frame, so
+// nothing re-anchors the sung line.
+static const CGFloat kLinesFade = 40;
+
+static void clipStageAboveControls(SGRPlayerLyricsOverlay *overlay) {
+    UIView *stage = overlay.stage, *bar = sg_duration.viewIfLoaded;
+    CGFloat height = overlay.stage.bounds.size.height;
+    CGFloat room = height;
+    if (bar && bar.alpha > 0.01) {
+        room = CGRectGetMinY([bar convertRect:bar.bounds toView:stage]) - kLyricsBottom;
+    }
+    if (height < 1 || room >= height - 0.5) {
+        stage.layer.mask = nil;
+        return;
+    }
+    CAGradientLayer *mask = [stage.layer.mask isKindOfClass:CAGradientLayer.class] ? (CAGradientLayer *)stage.layer.mask : nil;
+    if (!mask) {
+        mask = [CAGradientLayer layer];
+        mask.colors = @[(id)UIColor.whiteColor.CGColor, (id)UIColor.whiteColor.CGColor, (id)UIColor.clearColor.CGColor];
+        mask.startPoint = CGPointMake(0.5, 0);
+        mask.endPoint = CGPointMake(0.5, 1);
+        stage.layer.mask = mask;
+    }
+    CGFloat fade = MIN(kLinesFade, MAX(0, room));
+    CGRect frame = CGRectMake(0, 0, MAX(stage.bounds.size.width, 1), height);
+    NSArray<NSNumber *> *locations = @[@0, @(MAX(0, room - fade) / height), @(MIN(1, MAX(0, room) / height))];
+    if (CGRectEqualToRect(frame, mask.frame) && [mask.locations isEqualToArray:locations]) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    mask.frame = frame;
+    mask.locations = locations;
+    [CATransaction commit];
+}
+
 // Puts the overlay's own views where the measurements say, without animating. The thumbnail is laid out
 // at the size and place Spotify draws its cover at and moved by its transform alone, so a pass that
 // runs while it is up leaves it exactly where the eye has it: the two are worked out from one
@@ -295,6 +332,7 @@ static void place(SGRPlayerLyricsOverlay *overlay, UIView *host, SGRLyricsLayout
     overlay.lyrics.frame = overlay.stage.bounds;
     overlay.lyrics.extrasEnabled = SGEnabled(SGRKeyPlayerTranslateButton);
     syncSingControl(overlay);
+    clipStageAboveControls(overlay);
 }
 
 // Where the thumbnail's view has to go to land on `l.thumb`, as a transform about its own center: the
@@ -698,13 +736,67 @@ void SGRPlayerToggleLyrics(void) {
     setOpen(!sg_open, YES);
 }
 
+static void refreshPlayerInfoLabels(void) {
+    UIView *host = sg_host;
+    if (!host) host = sg_info.viewIfLoaded;
+    if (!host) return;
+    SPTPlayerTrack *track = SGPlayerState().track;
+    if (!track) return;
+    NSDictionary *metadata = [track.metadata isKindOfClass:NSDictionary.class] ? track.metadata : nil;
+    NSString *albumURI = [metadata[@"album_uri"] isKindOfClass:NSString.class] ? metadata[@"album_uri"] : nil;
+    NSDictionary *edit = SGTrackEditFor(SGURIString(track.URI), albumURI);
+    NSString *titleText = [edit[@"title"] isKindOfClass:NSString.class] && ((NSString *)edit[@"title"]).length ? edit[@"title"] : track.trackTitle;
+    NSString *artistText = [edit[@"artist"] isKindOfClass:NSString.class] && ((NSString *)edit[@"artist"]).length ? edit[@"artist"] : track.artistName;
+    UILabel *title = (UILabel *)SGRFindByIdentifier(host, @"now-playing-title-label", &kTitleKey);
+    UILabel *artist = (UILabel *)SGRFindByIdentifier(host, @"now-playing-subtitle-label", &kArtistKey);
+    if ([title isKindOfClass:UILabel.class] && titleText.length && ![title.text isEqualToString:titleText]) title.text = titleText;
+    if ([artist isKindOfClass:UILabel.class] && artistText.length && ![artist.text isEqualToString:artistText]) artist.text = artistText;
+}
+
+%hook UILabel
+- (void)setText:(NSString *)text {
+    NSString *identifier = self.accessibilityIdentifier;
+    if ([identifier isEqualToString:@"now-playing-title-label"] || [identifier isEqualToString:@"now-playing-subtitle-label"] ) {
+        SPTPlayerTrack *track = SGPlayerState().track;
+        NSDictionary *metadata = [track.metadata isKindOfClass:NSDictionary.class] ? track.metadata : nil;
+        NSString *albumURI = [metadata[@"album_uri"] isKindOfClass:NSString.class] ? metadata[@"album_uri"] : nil;
+        NSDictionary *edit = track ? SGTrackEditFor(SGURIString(track.URI), albumURI) : nil;
+        NSString *custom = [identifier isEqualToString:@"now-playing-title-label"] ? edit[@"title"] : edit[@"artist"];
+        if ([custom isKindOfClass:NSString.class] && custom.length) text = custom;
+        else if ([identifier isEqualToString:@"now-playing-title-label"] && track.trackTitle.length) text = track.trackTitle;
+        else if ([identifier isEqualToString:@"now-playing-subtitle-label"] && track.artistName.length) text = track.artistName;
+    }
+    %orig(text);
+}
+%end
+
 // A layout pass, a new track or a turn of the phone: the state is put back where it belongs without
 // animating, since the frames it is measured from have just changed.
 static void replace(void) {
     UIView *host = sg_host;
+    refreshPlayerInfoLabels();
     if (!host || sg_moving) return;   // a pass in the middle of the transition would cut it short
+    static NSUInteger lookedAgain;
     SGRLyricsLayout l = layoutIn(host);
-    if (sg_open && !l.ok) return;
+    if (sg_open && !l.ok) {
+        // A new track rebuilds the units' views, and the pass that runs before those have laid out measures
+        // nothing: left there, the lines keep the room they last had -- the stage over the controls when they
+        // were alone, with new controls drawn back over it -- and no further pass is coming on an idle screen.
+        // Asked for again on the next turns, until the player measures.
+        static BOOL logged;
+        if (!logged) {
+            logged = YES;
+            SGLog(@"redesign player: the lyrics could not be measured again (stage %.0fx%.0f, lift %.0f)", l.stage.size.width, l.stage.size.height, l.lift);
+        }
+        if (lookedAgain++ < 20) {
+            __weak UIView *weakHost = host;
+            dispatch_async(dispatch_get_main_queue(), ^{ [weakHost setNeedsLayout]; });
+        }
+        SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
+        if (overlay.superview) clipStageAboveControls(overlay);
+        return;
+    }
+    lookedAgain = 0;
     placeTitleRow(l);
     sg_floating.viewIfLoaded.alpha = sg_open ? 0 : 1;
     if (!sg_open) return;
@@ -809,7 +901,13 @@ static void replace(void) {
 // A rename is looked up like a new track, so lines that stay up with none for the new names go once the
 // look for them ends, as a new track's do after the grace.
 - (void)editsChanged:(NSNotification *)note {
-    if (![note.object isKindOfClass:NSString.class] || ![note.object isEqualToString:_track]) return;
+    SPTPlayerState *state = SGPlayerState();
+    NSString *track = SGURIString(state.track.URI);
+    id album = state.track.metadata[@"album_uri"];
+    NSString *albumURI = [album isKindOfClass:NSString.class] ? album : nil;
+    NSString *editedTrack = [note.object isKindOfClass:NSString.class] ? note.object : nil;
+    NSString *editedAlbum = [note.userInfo[@"albumURI"] isKindOfClass:NSString.class] ? note.userInfo[@"albumURI"] : nil;
+    if (![editedTrack isEqualToString:track] && ![editedAlbum isEqualToString:albumURI]) return;
     SGRPlayerLyricsChanged();
 }
 
@@ -826,11 +924,15 @@ static void replace(void) {
 // The lines go once the grace is over and nothing is looking for the track's own any more.
 - (void)closeIfNone {
     if (!_graceOver || !sg_open || SGRPlayerLyricsAvailable() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
+    NSString *playingTrack = SGURIString(SGPlayerState().track.URI);
+    if (!playingTrack || ![playingTrack isEqualToString:_track]) return;
     SGLog(@"redesign player: no lyrics for the track that came on, the cover is back");
     setOpen(NO, YES);
 }
 
 - (void)playerStateDidChange:(SPTPlayerState *)state {
+    refreshPlayerInfoLabels();
+    dispatch_async(dispatch_get_main_queue(), ^{ refreshPlayerInfoLabels(); });
     // A pause brings the controls back and keeps them; playing again starts the clock.
     if (state.isPaused) {
         setAlone(NO, YES);
@@ -867,6 +969,10 @@ static SGRPlayerLyricsWatcher *sg_watcher;
     %init;
     sg_watcher = [SGRPlayerLyricsWatcher new];
     SGAddPlayerStateObserver(sg_watcher);
+    [NSNotificationCenter.defaultCenter addObserverForName:SGLocalFileEditsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        refreshPlayerInfoLabels();
+        dispatch_async(dispatch_get_main_queue(), ^{ refreshPlayerInfoLabels(); });
+    }];
     // In the background the controls stay up; back in front the clock starts again.
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         setAlone(NO, NO);
