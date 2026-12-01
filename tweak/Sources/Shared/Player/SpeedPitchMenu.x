@@ -228,7 +228,8 @@ static void placeTick(UISlider *slider) {
     _reverbName = makeLabel(nameFont, secondary());
     _reverbName.text = @"Reverb";
     _reverbValue = [self valueButton:@selector(resetReverb)];
-    _reverb = [self slider:0 max:100 normal:0 minImage:@"speaker.slash.fill" maxImage:@"speaker.wave.3.fill"];
+    // The reverb's wet mix: past half it buries the song, so the quick slider stops there; Audio effects goes to 100.
+    _reverb = [self slider:0 max:50 normal:0 minImage:@"speaker.slash.fill" maxImage:@"speaker.wave.3.fill"];
     _reverb.accessibilityLabel = @"Reverb";
     _followName = makeLabel(nameFont, secondary());
     _followName.text = @"Pitch follows speed";

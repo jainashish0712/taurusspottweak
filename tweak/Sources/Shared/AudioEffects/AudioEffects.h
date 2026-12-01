@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "SGDSPEffects.h"
 
 #pragma mark - keys
 
@@ -37,14 +38,31 @@
 #define SGKeyDSPLiveprogSliderPrefix    @"spotifyglass.dsp.liveprog.slider"
 
 #define SGKeyDSPReverb                  @"spotifyglass.dsp.reverb"
-#define SGKeyDSPReverbPreset            @"spotifyglass.dsp.reverb.preset"       // SGDSPReverbPresetNames index
+// Older builds only, read once to carry their settings over (AudioEffectsSettings.m): the room or Custom preset
+// picked, and the Custom presets' stored copies (<prefix>.<index>.<key>).
+#define SGKeyDSPReverbPreset            @"spotifyglass.dsp.reverb.preset"
 #define SGKeyDSPReverbAmount            @"spotifyglass.dsp.reverb.amount"       // percent wet mix
-#define SGKeyDSPReverbSpace             @"spotifyglass.dsp.reverb.space"        // s, room size & base decay
-#define SGKeyDSPReverbDecayRate         @"spotifyglass.dsp.reverb.decay"        // percent of Space decay
+#define SGKeyDSPReverbSpace             @"spotifyglass.dsp.reverb.space"        // s, 0.3 ... 8, room & base decay
+#define SGKeyDSPReverbDecayRate         @"spotifyglass.dsp.reverb.decay"        // percent of Space decay, 25 ... 400
 #define SGKeyDSPReverbBrightness        @"spotifyglass.dsp.reverb.brightness"   // percent, high frequency absorption
 #define SGKeyDSPReverbCharacter         @"spotifyglass.dsp.reverb.character"    // percent, modulation & echoes
 #define SGKeyDSPReverbDistance          @"spotifyglass.dsp.reverb.distance"     // percent, source distance & predelay
-#define SGKeyDSPReverbWidth             @"spotifyglass.dsp.reverb.width"        // percent, stereo width
+#define SGKeyDSPReverbWidth             @"spotifyglass.dsp.reverb.width"        // percent, stereo width of the wet sound
+// Pro-R 2's other controls, as Geode has them:
+#define SGKeyDSPReverbStyle             @"spotifyglass.dsp.reverb.style"        // SGDSPReverbStyleNames index
+#define SGKeyDSPReverbThickness         @"spotifyglass.dsp.reverb.thickness"    // percent, density and saturation
+#define SGKeyDSPReverbPredelay          @"spotifyglass.dsp.reverb.predelay"     // ms, 0 ... 500
+#define SGKeyDSPReverbDucking           @"spotifyglass.dsp.reverb.ducking"      // percent, the reverb steps back under the music
+#define SGKeyDSPReverbAutoGate          @"spotifyglass.dsp.reverb.gate"         // 0 off, 1 on: cut when the music stops
+#define SGKeyDSPReverbGateHold          @"spotifyglass.dsp.reverb.gatehold"     // ms, 0 ... 2000
+#define SGKeyDSPReverbFreeze            @"spotifyglass.dsp.reverb.freeze"       // 0 off, 1 on; not kept with presets
+// The Decay Rate EQ and the Post EQ: up to six bands each, as "shape,frequency,value,q,on" joined by ";"
+// (SGDSPReverbBand; SGDSPReverbBands reads them).
+#define SGKeyDSPReverbDecayEQ           @"spotifyglass.dsp.reverb.decayeq"
+#define SGKeyDSPReverbPostEQ            @"spotifyglass.dsp.reverb.posteq"
+// Lock Mix: Mix stays as it is when a preset loads. Not under "spotifyglass.dsp.", so no preset carries it.
+#define SGKeyDSPReverbMixLock           @"spotifyglass.dspui.reverbMixLock"
+#define SGKeyDSPReverbCustomPrefix      @"spotifyglass.dsp.reverb.custom"
 
 #define SGKeyDSPStereoWide              @"spotifyglass.dsp.wide"
 #define SGKeyDSPStereoWideLevel         @"spotifyglass.dsp.wide.level"          // percent, 50 leaving the width as it is
@@ -88,6 +106,16 @@ void SGDSPSetSwitch(NSString *key, BOOL on);
 double SGDSPNumber(NSString *key);
 void SGDSPSetNumber(NSString *key, double value);
 void SGDSPSetReverbAmount(double amount);
+// A Decay Rate EQ or Post EQ key's bands, at most SGDSPReverbMaxBands; and storing them (applies them).
+int SGDSPReverbBands(NSString *key, SGDSPReverbBand bands[SGDSPReverbMaxBands]);
+void SGDSPSetReverbBands(NSString *key, const SGDSPReverbBand *bands, int count);
+BOOL SGDSPReverbMixLocked(void);
+// What a reverb preset of the user's holds: every reverb setting but Freeze.
+NSArray<NSString *> *SGDSPReverbPresetKeys(void);
+void SGDSPSetReverbMixLocked(BOOL locked);
+// An old room index (of nine) and amount (percent of the room's mix) as today's reverb values, or nil without an
+// amount. For settings and saved presets from builds with the nine rooms.
+NSDictionary<NSString *, NSNumber *> *SGDSPReverbLegacyValues(id preset, id amount);
 NSString *SGDSPString(NSString *key);
 void SGDSPSetString(NSString *key, NSString *value);
 
@@ -107,7 +135,8 @@ extern const double SGDSPCompanderGainLimit;           // ±1.2
 
 NSArray<NSString *> *SGDSPConvolverModeNames(void);
 NSArray<NSString *> *SGDSPCrossfeedModeNames(void);
-NSArray<NSString *> *SGDSPReverbPresetNames(void);
+NSArray<NSString *> *SGDSPReverbStyleNames(void);   // Modern, Vintage, Plate
+NSArray<NSString *> *SGDSPOffOnNames(void);         // Off, On: the switches a card row picks
 // The equalizer's presets, names and their 15 gains.
 NSArray<NSString *> *SGDSPEqualizerPresetNames(void);
 NSArray<NSNumber *> *SGDSPEqualizerPreset(NSInteger index);

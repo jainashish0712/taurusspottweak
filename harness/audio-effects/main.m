@@ -220,6 +220,11 @@ static bool finiteAndBounded(Audio audio, float bound, float *peak) {
     return *peak <= bound;
 }
 
+// The reverb at `space` seconds and `amount` % wet, everything else at the settings' defaults.
+static SGDSPReverbParams reverbParams(double space, double amount) {
+    return (SGDSPReverbParams){.space = space, .decayRate = 100, .brightness = 0, .character = 20, .distance = 20, .width = 100, .amount = amount};
+}
+
 static void allOff(SGDSPEngine *engine) {
     char error[300];
     double zeros[15] = {0};
@@ -230,8 +235,8 @@ static void allOff(SGDSPEngine *engine) {
     SGDSPEngineSetGraphicEq(engine, false, NULL, error, sizeof error);
     SGDSPEngineSetConvolver(engine, false, NULL, 0, error, sizeof error);
     SGDSPEngineSetDDC(engine, false, NULL, error, sizeof error);
-    SGDSPEngineSetLiveprog(engine, false, NULL, error, sizeof error);
-    SGDSPEngineSetReverb(engine, false, 5, 100);
+    SGDSPEngineSetLiveprog(engine, false, NULL, NULL, error, sizeof error);
+    SGDSPEngineSetReverb(engine, false, reverbParams(1.2, 25));
     SGDSPEngineSetStereoWide(engine, false, 60);
     SGDSPEngineSetCrossfeed(engine, false, 2);
     SGDSPEngineSetTube(engine, false, 2);
@@ -319,7 +324,7 @@ static void checkBypass(Audio song) {
     allOff(engine);
     char error[300];
     SGDSPEngineSetEqualizer(engine, true, kEqFrequencies, (double[15]){3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -3});
-    SGDSPEngineSetLiveprog(engine, true, "@sample\nspl0 = spl1;\n", error, sizeof error);
+    SGDSPEngineSetLiveprog(engine, true, "@sample\nspl0 = spl1;\n", "harness", error, sizeof error);
     Audio warm = copyAudio(song);
     warm.frames = (size_t)kRate * 2;
     run(engine, warm, kPatternMixed);
@@ -701,7 +706,7 @@ static void checkLiveprog(void) {
     char error[300] = "";
     SGDSPEngine *engine = SGDSPEngineCreate(kRate);
     allOff(engine);
-    bool ok = SGDSPEngineSetLiveprog(engine, true, "desc: swap\n@sample\nt = spl0;\nspl0 = spl1;\nspl1 = t;\n", error, sizeof error);
+    bool ok = SGDSPEngineSetLiveprog(engine, true, "desc: swap\n@sample\nt = spl0;\nspl0 = spl1;\nspl1 = t;\n", "harness", error, sizeof error);
     Audio left = tone(1000, 0.5, 1, kRate, true);
     run(engine, left, kPattern1024);
     double l = toneLevel(left.left + 24000, 24000, 1000, kRate), r = toneLevel(left.right + 24000, 24000, 1000, kRate);
@@ -709,13 +714,13 @@ static void checkLiveprog(void) {
     freeAudio(left);
 
     const char *gain = "desc: gain\n// a comment\nslider1:-6<-24,24,0.1>Gain (dB)\n\n@init\ng = 10^(slider1/20);\n@sample\nspl0 *= g;\nspl1 *= g;\n";
-    ok = SGDSPEngineSetLiveprog(engine, true, gain, error, sizeof error);
+    ok = SGDSPEngineSetLiveprog(engine, true, gain, "harness", error, sizeof error);
     double measured = stepGain(engine, 1000, 0.5, kRate, NULL);
     CHECK(ok && fabs(measured + 6) < 0.01, "slider1's default reaches @init: %+.3f dB", measured);
 
     const char *delay = "@init\nsize = srate / 2;\npos = 0;\nfreembuf(size + 1);\n@sample\nd = pos[0];\npos[0] = spl0;\n"
                         "pos += 1;\npos >= size ? pos = 0;\nspl0 = d;\nspl1 = gmem[3] + stack_push(spl1) * 0 + stack_pop();\n";
-    ok = SGDSPEngineSetLiveprog(engine, true, delay, error, sizeof error);
+    ok = SGDSPEngineSetLiveprog(engine, true, delay, "harness", error, sizeof error);
     Audio pulse = makeAudio((size_t)kRate * 2);
     pulse.left[10000] = 1;
     SGDSPEngineRestart(engine);
@@ -737,7 +742,7 @@ static void checkLiveprog(void) {
     SGDSPEngineFree(engine);
     engine = SGDSPEngineCreate(kRate);
     allOff(engine);
-    ok = SGDSPEngineSetLiveprog(engine, true, "@block\nn += 1;\n@sample\nspl0 = n / 1000;\nspl1 = samplesblock / 10000;\n", error, sizeof error);
+    ok = SGDSPEngineSetLiveprog(engine, true, "@block\nn += 1;\n@sample\nspl0 = n / 1000;\nspl1 = samplesblock / 10000;\n", "harness", error, sizeof error);
     Audio blocks = makeAudio(kSGDSPEngineBlock * 4);
     SGDSPEngineRestart(engine);
     run(engine, blocks, kPattern1024);
@@ -745,16 +750,16 @@ static void checkLiveprog(void) {
           blocks.left[blocks.frames - 1] * 1000, blocks.right[blocks.frames - 1] * 10000);
     freeAudio(blocks);
 
-    ok = SGDSPEngineSetLiveprog(engine, true, "desc: broken\n// a comment\n@init\nx = 1;\ny = (2 + ;\n@sample\nspl0 = spl0;\n", error, sizeof error);
+    ok = SGDSPEngineSetLiveprog(engine, true, "desc: broken\n// a comment\n@init\nx = 1;\ny = (2 + ;\n@sample\nspl0 = spl0;\n", "harness", error, sizeof error);
     CHECK(!ok && !strncmp(error, "Line 5:", 7), "a script broken in @init at line 5: \"%s\"", error);
-    ok = SGDSPEngineSetLiveprog(engine, true, "desc: broken\n@init\nx = 1;\n@sample\nspl0 = spl0;\nspl1 = spl1 * ;\n", error, sizeof error);
+    ok = SGDSPEngineSetLiveprog(engine, true, "desc: broken\n@init\nx = 1;\n@sample\nspl0 = spl0;\nspl1 = spl1 * ;\n", "harness", error, sizeof error);
     CHECK(!ok && !strncmp(error, "Line 6:", 7), "a script broken in @sample at line 6: \"%s\"", error);
-    ok = SGDSPEngineSetLiveprog(engine, true, "@sample\nspl0 = nosuchfunction(spl0);\n", error, sizeof error);
+    ok = SGDSPEngineSetLiveprog(engine, true, "@sample\nspl0 = nosuchfunction(spl0);\n", "harness", error, sizeof error);
     CHECK(!ok && !strncmp(error, "Line 2:", 7), "an unknown function: \"%s\"", error);
-    ok = SGDSPEngineSetLiveprog(engine, true, "desc: none\nspl0 = 0;\n", error, sizeof error);
+    ok = SGDSPEngineSetLiveprog(engine, true, "desc: none\nspl0 = 0;\n", "harness", error, sizeof error);
     CHECK(!ok, "a script without @sample: \"%s\"", error);
     const char *functions = "@init\nfunction twice(x) ( x * 2; );\n@sample\nspl0 = twice(spl0) * 0.5;\nspl1 = sin(0) + spl1;\n";
-    ok = SGDSPEngineSetLiveprog(engine, true, functions, error, sizeof error);
+    ok = SGDSPEngineSetLiveprog(engine, true, functions, "harness", error, sizeof error);
     measured = stepGain(engine, 440, 0.5, kRate, NULL);
     CHECK(ok && fabs(measured) < 0.001, "a function from @init called in @sample: %+.4f dB%s%s", measured, ok ? "" : ": ", ok ? "" : error);
     SGDSPEngineFree(engine);
@@ -762,34 +767,52 @@ static void checkLiveprog(void) {
 
 #pragma mark - reverb, stereo, crossfeed, tube, compander
 
+// The decay time of the reverb's impulse response below 250 Hz (`lows`) or above 4 kHz.
+static double bandTail(SGDSPReverbParams p, bool lows) {
+    SGDSPEngine *e = SGDSPEngineCreate(kRate);
+    allOff(e);
+    SGDSPEngineSetReverb(e, true, p);
+    Audio impulse = makeAudio((size_t)kRate * 14);
+    impulse.left[kSGDSPEngineBlock * 2] = impulse.right[kSGDSPEngineBlock * 2] = 0.5f;
+    run(e, impulse, kPattern1024);
+    SGBiquad band[2] = {lows ? SGBiquadLowPass(kRate, 250, 0.71) : SGBiquadHighPass(kRate, 4000, 0.71),
+                        lows ? SGBiquadLowPass(kRate, 250, 0.71) : SGBiquadHighPass(kRate, 4000, 0.71)};
+    SGBiquadState states[2] = {{0, 0}, {0, 0}};
+    SGBiquadRun(band, states, 2, impulse.left, (uint32_t)impulse.frames);
+    double t = reverberationTime(impulse.left + kSGDSPEngineBlock * 3, impulse.frames - kSGDSPEngineBlock * 3, kRate);
+    freeAudio(impulse);
+    SGDSPEngineFree(e);
+    return t;
+}
+
 static void checkReverb(void) {
-    printf("\nreverb\n");
-    static const char *names[SGDSPReverbPresetCount] = {"ambience", "small room", "medium room", "large room", "chamber", "plate", "small hall",
-                                                        "large hall", "cathedral"};
-    double times[SGDSPReverbPresetCount];
+    printf("
+reverb
+");
+    static const double spaces[] = {0.4, 1.2, 3.0, 8.0};
+    enum { kSpaces = sizeof spaces / sizeof *spaces };
+    double times[kSpaces];
     char line[400] = "";
     bool finite = true;
-    for (int p = 0; p < SGDSPReverbPresetCount; p++) {
+    for (int p = 0; p < kSpaces; p++) {
         SGDSPEngine *engine = SGDSPEngineCreate(kRate);
         allOff(engine);
-        SGDSPEngineSetReverb(engine, true, p, 100);
-        Audio impulse = makeAudio((size_t)kRate * 12);
+        SGDSPEngineSetReverb(engine, true, reverbParams(spaces[p], 100));
+        Audio impulse = makeAudio((size_t)kRate * 14);
         impulse.left[kSGDSPEngineBlock * 2] = impulse.right[kSGDSPEngineBlock * 2] = 0.5f;
         run(engine, impulse, kPattern1024);
         float peak;
         finite = finite && finiteAndBounded(impulse, 1, &peak);
-        // The wet part only: the dry impulse is one sample.
-        impulse.left[kSGDSPEngineBlock * 3] = 0;
         times[p] = reverberationTime(impulse.left + kSGDSPEngineBlock * 3, impulse.frames - kSGDSPEngineBlock * 3, kRate);
-        snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s %.1f s", p ? ", " : "", names[p], times[p]);
+        snprintf(line + strlen(line), sizeof line - strlen(line), "%s%.1f s space %.1f s", p ? ", " : "", spaces[p], times[p]);
         freeAudio(impulse);
         SGDSPEngineFree(engine);
     }
-    CHECK(finite && times[0] < times[2] && times[2] < times[3] && times[6] < times[7] && times[7] < times[8], "tails by preset: %s", line);
+    CHECK(finite && times[0] < times[1] && times[1] < times[2] && times[2] < times[3], "tails grow with Space: %s", line);
 
     SGDSPEngine *engine = SGDSPEngineCreate(kRate);
     allOff(engine);
-    SGDSPEngineSetReverb(engine, true, 5, 0);
+    SGDSPEngineSetReverb(engine, true, reverbParams(1.8, 0));
     Audio impulse = makeAudio((size_t)kRate * 2);
     impulse.left[kSGDSPEngineBlock * 2] = impulse.right[kSGDSPEngineBlock * 2] = 0.5f;
     run(engine, impulse, kPattern1024);
@@ -800,6 +823,104 @@ static void checkReverb(void) {
     CHECK(tail < 1e-6f, "0%% reverb leaves no wet tail (peak %.8f)", tail);
     freeAudio(impulse);
     SGDSPEngineFree(engine);
+
+    // Width acts on the reverb only: a pure side signal through 50 % wet at width 0 keeps the dry share of its side,
+    // cos(45 degrees) with the equal-power mix.
+    engine = SGDSPEngineCreate(kRate);
+    allOff(engine);
+    SGDSPReverbParams mono = reverbParams(1.8, 50);
+    mono.width = 0;
+    SGDSPEngineSetReverb(engine, true, mono);
+    Audio side = makeAudio((size_t)kRate * 2);
+    for (size_t i = 0; i < side.frames; i++) {
+        side.left[i] = 0.25f * sinf((float)(2 * M_PI * 440 * i / kRate));
+        side.right[i] = -side.left[i];
+    }
+    Audio original = makeAudio(side.frames);
+    memcpy(original.left, side.left, side.frames * sizeof(float));
+    run(engine, side, kPattern1024);
+    double error = 0;
+    // Past the effect's fade in.
+    for (size_t i = kSGDSPEngineBlock * 8; i < side.frames; i++) {
+        error = fmax(error, fabs((side.left[i] - side.right[i]) / 2 - M_SQRT1_2 * original.left[i]));
+    }
+    CHECK(error < 1e-4, "width 0 leaves the dry stereo alone (largest side error %.6f)", error);
+    freeAudio(original);
+    freeAudio(side);
+    SGDSPEngineFree(engine);
+
+    // The Decay Rate EQ: a low shelf at 200 % should ring the lows about twice as long, the highs as they were.
+    // Geode solves its loss filters for the rate at each band's frequency; the printed ratios show how close it lands.
+    double lows[2], highs[2];
+    for (int withShelf = 0; withShelf < 2; withShelf++) {
+        SGDSPReverbParams p = reverbParams(1.5, 100);
+        if (withShelf) {
+            p.decayBandCount = 1;
+            p.decayBands[0] = (SGDSPReverbBand){.shape = SGDSPBandLowShelf, .frequency = 400, .value = 200, .q = 0.71, .enabled = true};
+        }
+        lows[withShelf] = bandTail(p, true);
+        highs[withShelf] = bandTail(p, false);
+    }
+    double lowRatio = lows[1] / lows[0], highRatio = highs[1] / highs[0];
+    CHECK(lowRatio > 1.5 && lowRatio < 2.5 && fabs(highRatio - 1) < 0.2,
+          "Decay Rate EQ low shelf at 200 %%: lows ring %.2fx as long (%.2f s), highs %.2fx", lowRatio, lows[1], highRatio);
+    {
+        SGDSPReverbParams p = reverbParams(1.5, 100);
+        p.decayBandCount = 1;
+        p.decayBands[0] = (SGDSPReverbBand){.shape = SGDSPBandHighShelf, .frequency = 3000, .value = 50, .q = 0.71, .enabled = true};
+        double ratio = bandTail(p, false) / highs[0];
+        CHECK(ratio > 0.35 && ratio < 0.7, "Decay Rate EQ high shelf at 50 %%: highs ring %.2fx as long", ratio);
+    }
+
+    // Six bells all at 400 % on top of each other at the longest decay must still die away.
+    {
+        SGDSPReverbParams p = reverbParams(10, 100);
+        p.decayRate = 400;
+        p.decayBandCount = SGDSPReverbMaxBands;
+        for (int i = 0; i < SGDSPReverbMaxBands; i++) {
+            p.decayBands[i] = (SGDSPReverbBand){.shape = SGDSPBandBell, .frequency = 800 + 50 * i, .value = 400, .q = 0.3, .enabled = true};
+        }
+        SGDSPEngine *e = SGDSPEngineCreate(kRate);
+        allOff(e);
+        SGDSPEngineSetReverb(e, true, p);
+        Audio burst = makeAudio((size_t)kRate * 20);
+        for (size_t i = 0; i < (size_t)kRate / 2; i++) burst.left[i] = burst.right[i] = 0.3f * sinf((float)(i * 0.37)) * sinf((float)(i * 0.0013));
+        run(e, burst, kPattern1024);
+        float peak, late = 0;
+        bool bounded = finiteAndBounded(burst, 1, &peak);
+        for (size_t i = burst.frames - (size_t)kRate; i < burst.frames; i++) late = fmaxf(late, fabsf(burst.left[i]));
+        CHECK(bounded && late < peak, "six stacked 400 %% bands at a 40 s decay stay bounded (peak %.3f, last second %.4f)", peak, late);
+        freeAudio(burst);
+        SGDSPEngineFree(e);
+    }
+
+    // The Post EQ keeps the reverb's loudness: a +12 dB bell changes the wet level by little.
+    {
+        double levels[2];
+        for (int withBell = 0; withBell < 2; withBell++) {
+            SGDSPReverbParams p = reverbParams(1.5, 100);
+            if (withBell) {
+                p.postBandCount = 1;
+                p.postBands[0] = (SGDSPReverbBand){.shape = SGDSPBandBell, .frequency = 1000, .value = 12, .q = 1, .enabled = true};
+            }
+            SGDSPEngine *e = SGDSPEngineCreate(kRate);
+            allOff(e);
+            SGDSPEngineSetReverb(e, true, p);
+            Audio noise = makeAudio((size_t)kRate * 3);
+            uint32_t seed = 1;
+            for (size_t i = 0; i < noise.frames; i++) {
+                seed = seed * 1664525u + 1013904223u;
+                noise.left[i] = noise.right[i] = ((float)(seed >> 8) / 16777216.0f - 0.5f) * 0.2f;
+            }
+            run(e, noise, kPattern1024);
+            float rms = 0;
+            vDSP_rmsqv(noise.left + (size_t)kRate, 1, &rms, (vDSP_Length)(noise.frames - (size_t)kRate));
+            levels[withBell] = 20 * log10(fmax(rms, 1e-9));
+            freeAudio(noise);
+            SGDSPEngineFree(e);
+        }
+        CHECK(fabs(levels[1] - levels[0]) < 3, "Post EQ +12 dB bell, gain kept even: wet level %+.1f dB against none", levels[1] - levels[0]);
+    }
 }
 
 static void checkWide(void) {
@@ -945,9 +1066,9 @@ static bool setEffect(SGDSPEngine *engine, Effect effect, bool on) {
     case kDDC: ok = SGDSPEngineSetDDC(engine, on, ddcText(1).UTF8String, error, sizeof error); break;
     case kLiveprog:
         ok = SGDSPEngineSetLiveprog(engine, on, "desc: width\n@init\nw = 0.3;\n@sample\nm = (spl0 + spl1) / 2;\ns = (spl0 - spl1) / 2 * (1 + w);\nspl0 = m + s;\nspl1 = m - s;\n",
-                                    error, sizeof error);
+                                    "harness", error, sizeof error);
         break;
-    case kReverb: SGDSPEngineSetReverb(engine, on, 5, 100); break;
+    case kReverb: SGDSPEngineSetReverb(engine, on, reverbParams(1.8, 22)); break;   // about the old plate
     case kWide: SGDSPEngineSetStereoWide(engine, on, 60); break;
     case kCrossfeed: SGDSPEngineSetCrossfeed(engine, on, 2); break;
     case kTube: SGDSPEngineSetTube(engine, on, 2); break;
@@ -1123,10 +1244,10 @@ static void *hammer(void *context) {
             // Setters that leave the sound as it is, so every block, processed or passed dry, must be exact.
             switch (i % 6) {
             case 0: SGDSPEngineSetOutput(h->engine, 0, -0.1, 60); break;
-            case 1: SGDSPEngineSetReverb(h->engine, false, 5, 100); break;
+            case 1: SGDSPEngineSetReverb(h->engine, false, reverbParams(1.2, 25)); break;
             case 2: SGDSPEngineSetEqualizer(h->engine, false, kEqFrequencies, zeros); break;
             case 3: SGDSPEngineSetCrossfeed(h->engine, false, 2); break;
-            case 4: SGDSPEngineSetLiveprog(h->engine, false, NULL, error, sizeof error); break;
+            case 4: SGDSPEngineSetLiveprog(h->engine, false, NULL, NULL, error, sizeof error); break;
             case 5: SGDSPEngineCollect(h->engine); break;
             }
         } else {

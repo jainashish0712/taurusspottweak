@@ -23,6 +23,8 @@ void SGBiquadRun(const SGBiquad *sections, SGBiquadState *states, int count, flo
 
 SGBiquad SGBiquadPeak(double rate, double frequency, double q, double gainDB);
 SGBiquad SGBiquadLowShelf(double rate, double frequency, double q, double gainDB);
+SGBiquad SGBiquadHighShelf(double rate, double frequency, double q, double gainDB);
+SGBiquad SGBiquadNotch(double rate, double frequency, double q);
 SGBiquad SGBiquadLowPass(double rate, double frequency, double q);
 SGBiquad SGBiquadHighPass(double rate, double frequency, double q);
 SGBiquad SGBiquadAllPass(double rate, double frequency, double q);

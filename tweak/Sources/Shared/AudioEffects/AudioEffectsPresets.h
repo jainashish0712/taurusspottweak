@@ -26,6 +26,15 @@ void SGDSPSaveUserPreset(NSString *name);          // replaces one of the same n
 BOOL SGDSPLoadUserPreset(NSString *name);
 void SGDSPDeleteUserPreset(NSString *name);
 
+// The user's reverb presets, by name: the reverb's settings alone (SGDSPReverbPresetKeys), nothing else. Outside
+// the dsp. prefix, so the effects' presets never hold them. Loading one turns the reverb and Audio effects on, and
+// leaves Mix as it is while Lock Mix is on.
+#define SGKeyDSPReverbUserPresets @"spotifyglass.reverbPresets"
+NSArray<NSString *> *SGDSPReverbUserPresetNames(void);   // sorted
+void SGDSPSaveReverbPreset(NSString *name);              // replaces one of the same name
+BOOL SGDSPLoadReverbPreset(NSString *name);
+void SGDSPDeleteReverbPreset(NSString *name);
+
 // The text as one GraphicEQ line, trimmed and on one line, or nil when it is not one: what the Graphic EQ
 // editor saves and what a headphone's file is checked with.
 NSString *SGDSPGraphicEqLine(NSString *text);

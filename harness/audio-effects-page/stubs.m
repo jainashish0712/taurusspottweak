@@ -5,6 +5,7 @@
 #import "AudioEffects.h"
 #import "AudioEffectsApply.h"
 #import "SGDSPFilters.h"
+#import "Shared/Haptics/Haptics.h"
 
 void SGDSPApply(NSString *effect) {
     NSLog(@"[harness] apply %@", effect);
@@ -97,4 +98,47 @@ void SGDSPCompanderResponse(NSArray<NSNumber *> *gains, NSInteger count, double 
     for (NSUInteger i = 0; i < 7 && i < gains.count; i++) amounts[i] = gains[i].doubleValue;
     SGDSPLogFrequencies((int)count, frequencies);
     for (NSInteger i = 0; i < count; i++) values[i] = SGDSPSmoothCurve(SGDSPCompanderFrequencies, amounts, 7, frequencies[i]);
+}
+
+#pragma mark - Liveprog's sliders and the knobs' taps
+
+// No script runs here, so a chosen script shows no sliders.
+NSArray<SGDSPLiveprogSlider *> *SGDSPLiveprogCurrentSliders(void) {
+    return @[];
+}
+
+void SGDSPSetLiveprogSlider(int index, double value) {
+    NSLog(@"[harness] liveprog slider %d = %g", index, value);
+}
+
+@implementation SGDSPLiveprogSlider
+@end
+
+void SGPlayFeedback(SGFeedback feedback) {
+    (void)feedback;
+}
+
+#pragma mark - the reverb's presets row
+
+// The presets page is not built here (AudioEffectsPresetsPage.m brings AutoEq with it): an empty page stands in.
+UIViewController *SGDSPReverbPresetsPage(void) {
+    UIViewController *page = [UIViewController new];
+    page.title = @"Reverb presets";
+    page.view.backgroundColor = UIColor.blackColor;
+    return page;
+}
+
+UIViewController *SGDSPPresetsPage(void) {
+    UIViewController *page = [UIViewController new];
+    page.title = @"Presets";
+    page.view.backgroundColor = UIColor.blackColor;
+    return page;
+}
+
+NSString *SGDSPPresetsSummary(void) {
+    return @"Built in";
+}
+
+NSString *SGDSPReverbPresetsSummary(void) {
+    return @"None yet";
 }

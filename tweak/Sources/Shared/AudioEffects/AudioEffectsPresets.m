@@ -14,11 +14,32 @@ static NSUserDefaults *store(void) {
 // list, or text. Anything else is left out, a preset from a later build naming a key this one lacks too.
 static void setValue(NSString *key, id value) {
     if (![key hasPrefix:kPrefix]) return;
+    // From builds with the Custom reverb presets, which are gone: their number and stored copies mean nothing now.
+    if ([key hasPrefix:SGKeyDSPReverbCustomPrefix] || [key isEqualToString:SGKeyDSPReverbPreset]) return;
     if ([value isKindOfClass:NSArray.class]) SGDSPSetGains(key, value);
     else if ([value isKindOfClass:NSString.class]) SGDSPSetString(key, value);
     else if (![value isKindOfClass:NSNumber.class]) return;
     else if ([SGDSPEffectOf(key) isEqualToString:key]) SGDSPSetSwitch(key, [value boolValue]);
     else SGDSPSetNumber(key, [value doubleValue]);
+}
+
+// Every value; a preset from before the Custom reverb presets has its room and amount carried over first.
+static void setValues(NSDictionary<NSString *, id> *values) {
+    // A preset saved with the nine rooms: its room and amount as today's values.
+    if (values[SGKeyDSPReverbAmount] && !values[SGKeyDSPReverbSpace]) {
+        NSMutableDictionary<NSString *, id> *converted = [values mutableCopy];
+        [converted addEntriesFromDictionary:SGDSPReverbLegacyValues(values[SGKeyDSPReverbPreset], values[SGKeyDSPReverbAmount]) ?: @{}];
+        values = converted;
+    }
+    for (NSString *key in values) setValue(key, values[key]);
+}
+
+// Lock Mix: whatever a preset brings, Mix stays where it was.
+static void loadKeepingMix(void (^load)(void)) {
+    BOOL locked = SGDSPReverbMixLocked();
+    double mix = SGDSPNumber(SGKeyDSPReverbAmount);
+    load();
+    if (locked) SGDSPSetNumber(SGKeyDSPReverbAmount, mix);
 }
 
 // A pick is meant to be heard: the master switch, off until asked for, comes on with it.
@@ -30,7 +51,8 @@ static NSDictionary<NSString *, id> *currentValues(void) {
     NSDictionary<NSString *, id> *all = store().dictionaryRepresentation;
     NSMutableDictionary<NSString *, id> *values = [NSMutableDictionary dictionary];
     for (NSString *key in all) {
-        if ([key hasPrefix:kPrefix]) values[key] = all[key];
+        // Freeze is a moment's hold, not part of a sound worth keeping.
+        if ([key hasPrefix:kPrefix] && ![key isEqualToString:SGKeyDSPReverbFreeze]) values[key] = all[key];
     }
     return values;
 }
@@ -65,7 +87,10 @@ static NSDictionary<NSString *, id> *builtInValues(NSInteger index) {
                          SGKeyDSPCompanderTime: @0.3, SGKeyDSPEqualizer: @YES,
                          SGKeyDSPEqualizerGains: @[@-6, @-5, @-4, @-2, @-1, @0, @0, @0, @0, @0, @0, @0, @-1, @-2, @-2],
                          SGKeyDSPPostGain: @3, SGKeyDSPLimiterThreshold: @-3};
-        case 3: return @{SGKeyDSPReverb: @YES, SGKeyDSPReverbPreset: @0, SGKeyDSPReverbAmount: @40,
+        // The old large hall at 40 % of its mix, in today's values (SGDSPReverbLegacyValues(@7, @40)).
+        case 3: return @{SGKeyDSPReverb: @YES, SGKeyDSPReverbSpace: @3.0, SGKeyDSPReverbDecayRate: @100,
+                         SGKeyDSPReverbBrightness: @40, SGKeyDSPReverbCharacter: @33, SGKeyDSPReverbDistance: @63,
+                         SGKeyDSPReverbWidth: @100, SGKeyDSPReverbAmount: @11,
                          SGKeyDSPStereoWide: @YES, SGKeyDSPStereoWideLevel: @65};
         case 4: return @{SGKeyDSPTube: @YES, SGKeyDSPTubeDrive: @6, SGKeyDSPEqualizer: @YES, SGKeyDSPEqualizerGains: equalizer(@"Warm")};
         case 5: return @{SGKeyDSPCrossfeed: @YES, SGKeyDSPCrossfeedMode: @2, SGKeyDSPEqualizer: @YES,
@@ -93,9 +118,11 @@ void SGDSPLoadBuiltInPreset(NSInteger index) {
     for (NSString *key in now) {
         if ([SGDSPEffectOf(key) isEqualToString:SGKeyDSPGraphicEq]) kept[key] = now[key];
     }
-    SGDSPResetAll();
-    for (NSString *key in kept) setValue(key, kept[key]);
-    for (NSString *key in values) setValue(key, values[key]);
+    loadKeepingMix(^{
+        SGDSPResetAll();
+        setValues(kept);
+        setValues(values);
+    });
     turnOn();
 }
 
@@ -120,8 +147,10 @@ void SGDSPSaveUserPreset(NSString *name) {
 BOOL SGDSPLoadUserPreset(NSString *name) {
     NSDictionary *values = userPresets()[name];
     if (![values isKindOfClass:NSDictionary.class]) return NO;
-    SGDSPResetAll();
-    for (NSString *key in values) setValue(key, values[key]);
+    loadKeepingMix(^{
+        SGDSPResetAll();
+        setValues(values);
+    });
     turnOn();
     return YES;
 }
@@ -130,6 +159,50 @@ void SGDSPDeleteUserPreset(NSString *name) {
     NSMutableDictionary *presets = [userPresets() mutableCopy];
     [presets removeObjectForKey:name];
     [store() setObject:presets forKey:SGKeyDSPUserPresets];
+}
+
+#pragma mark - the user's reverb presets
+
+static NSDictionary<NSString *, NSDictionary *> *reverbPresets(void) {
+    id presets = [store() objectForKey:SGKeyDSPReverbUserPresets];
+    return [presets isKindOfClass:NSDictionary.class] ? presets : @{};
+}
+
+NSArray<NSString *> *SGDSPReverbUserPresetNames(void) {
+    return [reverbPresets().allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+}
+
+void SGDSPSaveReverbPreset(NSString *name) {
+    if (!name.length) return;
+    NSMutableDictionary<NSString *, id> *values = [NSMutableDictionary dictionary];
+    for (NSString *key in SGDSPReverbPresetKeys()) {
+        BOOL text = [key isEqualToString:SGKeyDSPReverbDecayEQ] || [key isEqualToString:SGKeyDSPReverbPostEQ];
+        values[key] = text ? SGDSPString(key) : @(SGDSPNumber(key));
+    }
+    NSMutableDictionary *presets = [reverbPresets() mutableCopy];
+    presets[name] = values;
+    [store() setObject:presets forKey:SGKeyDSPReverbUserPresets];
+}
+
+BOOL SGDSPLoadReverbPreset(NSString *name) {
+    NSDictionary *values = reverbPresets()[name];
+    if (![values isKindOfClass:NSDictionary.class]) return NO;
+    BOOL locked = SGDSPReverbMixLocked();
+    for (NSString *key in SGDSPReverbPresetKeys()) {
+        id value = values[key];
+        if ([key isEqualToString:SGKeyDSPReverbAmount] && locked) continue;
+        if ([value isKindOfClass:NSString.class]) SGDSPSetString(key, value);
+        else if ([value isKindOfClass:NSNumber.class]) SGDSPSetNumber(key, [value doubleValue]);
+    }
+    if (!SGDSPSwitch(SGKeyDSPReverb)) SGDSPSetSwitch(SGKeyDSPReverb, YES);
+    turnOn();
+    return YES;
+}
+
+void SGDSPDeleteReverbPreset(NSString *name) {
+    NSMutableDictionary *presets = [reverbPresets() mutableCopy];
+    [presets removeObjectForKey:name];
+    [store() setObject:presets forKey:SGKeyDSPReverbUserPresets];
 }
 
 #pragma mark - GraphicEQ text

@@ -4,6 +4,7 @@
 #import "Settings/SGPageStyle.h"
 #import "AudioEffectsPage.h"
 #import "SGDSPCurveView.h"
+// #import "SGDSPReverbPanel.h"   // parked: the knob panel (see SGDSPReverbPanel.m)
 
 typedef NS_ENUM(NSInteger, SGDSPRowKind) {
     SGDSPRowSlider,   // a number, stored as the slider moves
@@ -124,6 +125,9 @@ static NSArray<SGDSPEffect *> *effects(void) {
     SGDSPRow *width = slider(@"Width", SGKeyDSPStereoWideLevel, @"%");
     width.scale = 2;
     return @[
+        effect(nil, @"Presets", @"Every effect at once, built in or yours", @"square.stack", @[
+            pageRow(@"Presets", ^NSString *{ return SGDSPPresetsSummary(); }, ^UIViewController *{ return SGDSPPresetsPage(); }),
+        ]),
         effect(nil, @"Output control", @"Gain and limiter, always on", @"speaker.wave.2", @[
             slider(@"Post gain", SGKeyDSPPostGain, @" dB"),
             slider(@"Limiter threshold", SGKeyDSPLimiterThreshold, @" dB"),
@@ -151,14 +155,25 @@ static NSArray<SGDSPEffect *> *effects(void) {
         ]),
         effect(SGKeyDSPLiveprog, @"Liveprog", @"Effects written as EEL scripts", @"chevron.left.forwardslash.chevron.right", liveprogRows()),
         effect(SGKeyDSPReverb, @"Reverb", @"Acoustic space modelling", @"building.columns", @[
-            choice(@"Preset", SGKeyDSPReverbPreset, SGDSPReverbPresetNames()),
+            // Parked with the knob panel (SGDSPReverbPanel.m):
+            // pageRow(@"Knobs", ^NSString *{ return SGDSPReverbPresetNames()[(NSUInteger)lround(SGDSPNumber(SGKeyDSPReverbPreset))]; },
+            //         ^UIViewController *{ return SGDSPReverbPanel(); }),
+            pageRow(@"Your presets", ^NSString *{ return SGDSPReverbPresetsSummary(); }, ^UIViewController *{ return SGDSPReverbPresetsPage(); }),
+            choice(@"Style", SGKeyDSPReverbStyle, SGDSPReverbStyleNames()),
             slider(@"Space", SGKeyDSPReverbSpace, @" s"),
             slider(@"Decay rate", SGKeyDSPReverbDecayRate, @"%"),
+            slider(@"Predelay", SGKeyDSPReverbPredelay, @" ms"),
             slider(@"Brightness", SGKeyDSPReverbBrightness, @"%"),
             slider(@"Character", SGKeyDSPReverbCharacter, @"%"),
+            slider(@"Thickness", SGKeyDSPReverbThickness, @"%"),
             slider(@"Distance", SGKeyDSPReverbDistance, @"%"),
             slider(@"Width", SGKeyDSPReverbWidth, @"%"),
+            slider(@"Ducking", SGKeyDSPReverbDucking, @"%"),
+            choice(@"Auto gate", SGKeyDSPReverbAutoGate, SGDSPOffOnNames()),
+            slider(@"Gate hold", SGKeyDSPReverbGateHold, @" ms"),
+            choice(@"Freeze", SGKeyDSPReverbFreeze, SGDSPOffOnNames()),
             slider(@"Mix", SGKeyDSPReverbAmount, @"%"),
+            choice(@"Lock Mix", SGKeyDSPReverbMixLock, SGDSPOffOnNames()),
         ]),
         effect(SGKeyDSPStereoWide, @"Stereo widening", @"A wider or narrower stereo image", @"arrow.left.and.right", @[
             width,

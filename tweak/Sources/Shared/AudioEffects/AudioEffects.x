@@ -344,9 +344,21 @@ static void applyEffect(SGDSPEngine *engine, NSString *effect) {
             .width = SGDSPNumber(SGKeyDSPReverbWidth),
             .amount = SGDSPNumber(SGKeyDSPReverbAmount),
         };
+        params.style = (int)SGDSPNumber(SGKeyDSPReverbStyle);
+        params.thickness = SGDSPNumber(SGKeyDSPReverbThickness);
+        params.predelay = SGDSPNumber(SGKeyDSPReverbPredelay);
+        params.ducking = SGDSPNumber(SGKeyDSPReverbDucking);
+        params.autoGate = SGDSPNumber(SGKeyDSPReverbAutoGate) > 0.5;
+        params.gateHold = SGDSPNumber(SGKeyDSPReverbGateHold);
+        params.freeze = SGDSPNumber(SGKeyDSPReverbFreeze) > 0.5;
+        params.decayBandCount = SGDSPReverbBands(SGKeyDSPReverbDecayEQ, params.decayBands);
+        params.postBandCount = SGDSPReverbBands(SGKeyDSPReverbPostEQ, params.postBands);
         SGDSPEngineSetReverb(engine, on, params);
-        what = [NSString stringWithFormat:@"reverb %@ (%@): space %.1fs, decay %.0f%%, bright %+.0f%%, char %.0f%%, dist %.0f%%, width %.0f%%, mix %.0f%%",
-                onOff(on), choice(SGDSPReverbPresetNames(), SGKeyDSPReverbPreset), params.space, params.decayRate, params.brightness, params.character, params.distance, params.width, params.amount];
+        what = [NSString stringWithFormat:@"reverb %@: space %.1fs, decay %.0f%%, bright %+.0f%%, char %.0f%%, dist %.0f%%, width %.0f%%, mix %.0f%%, "
+                                          @"%@, thickness %.0f%%, predelay %.0f ms, ducking %.0f%%, gate %@, freeze %@, %d decay bands, %d post bands",
+                onOff(on), params.space, params.decayRate, params.brightness, params.character,
+                params.distance, params.width, params.amount, choice(SGDSPReverbStyleNames(), SGKeyDSPReverbStyle), params.thickness,
+                params.predelay, params.ducking, onOff(params.autoGate), onOff(params.freeze), params.decayBandCount, params.postBandCount];
     } else if ([effect isEqualToString:SGKeyDSPStereoWide]) {
         double level = SGDSPNumber(SGKeyDSPStereoWideLevel);
         SGDSPEngineSetStereoWide(engine, on, level);

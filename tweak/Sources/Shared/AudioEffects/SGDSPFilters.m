@@ -1,4 +1,5 @@
 #import "SGDSPFilters.h"
+#import "SGDSPEffects.h"
 #import <Accelerate/Accelerate.h>
 #import <math.h>
 #import <stdio.h>
@@ -32,6 +33,18 @@ SGBiquad SGBiquadLowShelf(double rate, double frequency, double q, double gainDB
                       (a + 1) + (a - 1) * c + root, -2 * ((a - 1) + (a + 1) * c), (a + 1) + (a - 1) * c - root);
 }
 
+SGBiquad SGBiquadHighShelf(double rate, double frequency, double q, double gainDB) {
+    double w = 2 * M_PI * frequency / rate, alpha = sin(w) / (2 * q), c = cos(w), a = pow(10, gainDB / 40);
+    double root = 2 * sqrt(a) * alpha;
+    return normalized(a * ((a + 1) + (a - 1) * c + root), -2 * a * ((a - 1) + (a + 1) * c), a * ((a + 1) + (a - 1) * c - root),
+                      (a + 1) - (a - 1) * c + root, 2 * ((a - 1) - (a + 1) * c), (a + 1) - (a - 1) * c - root);
+}
+
+SGBiquad SGBiquadNotch(double rate, double frequency, double q) {
+    double w = 2 * M_PI * frequency / rate, alpha = sin(w) / (2 * q), c = cos(w);
+    return normalized(1, -2 * c, 1, 1 + alpha, -2 * c, 1 - alpha);
+}
+
 SGBiquad SGBiquadLowPass(double rate, double frequency, double q) {
     double w = 2 * M_PI * frequency / rate, alpha = sin(w) / (2 * q), c = cos(w);
     return normalized((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + alpha, -2 * c, 1 - alpha);
@@ -57,6 +70,19 @@ double SGBiquadGainDB(const SGBiquad *sections, int count, double rate, double f
         power *= (nr * nr + ni * ni) / fmax(dr * dr + di * di, 1e-300);
     }
     return 10 * log10(fmax(power, 1e-30));
+}
+
+// The reverb's Decay Rate EQ and Post EQ bands (SGDSPEffects.h), here so its display draws what it runs.
+SGBiquad SGDSPReverbBandFilter(const SGDSPReverbBand *band, double rate, double gainDB) {
+    double f = fmax(20, fmin(band->frequency, fmin(20000, rate * 0.45))), q = fmax(0.1, fmin(band->q, 10));
+    switch (band->shape) {
+    case SGDSPBandLowShelf: return SGBiquadLowShelf(rate, f, q, gainDB);
+    case SGDSPBandHighShelf: return SGBiquadHighShelf(rate, f, q, gainDB);
+    case SGDSPBandNotch: return SGBiquadNotch(rate, f, q);
+    case SGDSPBandLowCut: return SGBiquadHighPass(rate, f, q);
+    case SGDSPBandHighCut: return SGBiquadLowPass(rate, f, q);
+    default: return SGBiquadPeak(rate, f, q, gainDB);
+    }
 }
 
 #pragma mark - the equalizer

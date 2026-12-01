@@ -1,9 +1,8 @@
 #include "Shared/AudioEffects/SGDSPEffects.h"
 
-SGDSPReverb *SGDSPReverbCreate(double rate, int preset, double amount) {
+SGDSPReverb *SGDSPReverbCreate(double rate, SGDSPReverbParams params) {
     (void)rate;
-    (void)preset;
-    (void)amount;
+    (void)params;
     return NULL;
 }
 

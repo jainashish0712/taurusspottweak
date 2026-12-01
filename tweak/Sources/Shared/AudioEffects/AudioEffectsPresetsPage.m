@@ -27,9 +27,9 @@ static void tick(UITableViewCell *cell, BOOL on) {
 // as one of the user's presets under this name, kept at the top of theirs: a tap on it puts them back.
 static NSString *const kBeforePresets = @"Before presets";
 
-// The user's presets, the settings from before the last round of picks first.
-static NSArray<NSString *> *userPresetNames(void) {
-    NSMutableArray<NSString *> *names = [SGDSPUserPresetNames() mutableCopy];
+// The user's presets, the settings from before the last round of picks first: every effect's, or the reverb's.
+static NSArray<NSString *> *userPresetNames(BOOL reverb) {
+    NSMutableArray<NSString *> *names = [(reverb ? SGDSPReverbUserPresetNames() : SGDSPUserPresetNames()) mutableCopy];
     if ([names containsObject:kBeforePresets]) {
         [names removeObject:kBeforePresets];
         [names insertObject:kBeforePresets atIndex:0];
@@ -37,8 +37,10 @@ static NSArray<NSString *> *userPresetNames(void) {
     return names;
 }
 
-// The built-in presets, then the user's, then Save. The last one picked is ticked until something else is.
+// The built-in presets, then the user's, then Save. The last one picked is ticked until something else is. For the
+// reverb (`_reverb`) there are no built-in ones, and a preset is the reverb's settings alone.
 @interface SGDSPPresetList : SGPage
+- (instancetype)initForReverb:(BOOL)reverb;
 @end
 
 @implementation SGDSPPresetList {
@@ -46,21 +48,45 @@ static NSArray<NSString *> *userPresetNames(void) {
     NSIndexPath *_picked;
     UIView *_footer;
     BOOL _kept;   // the settings from before this page's first pick are saved
+    BOOL _reverb;
+}
+
+- (instancetype)initForReverb:(BOOL)reverb {
+    if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
+    _reverb = reverb;
+    self.title = reverb ? @"Reverb presets" : @"Presets";
+    _builtIn = reverb ? @[] : SGDSPBuiltInPresetNames();
+    return self;
 }
 
 - (instancetype)init {
-    if (!(self = [super initWithStyle:UITableViewStyleInsetGrouped])) return nil;
-    self.title = @"Presets";
-    _builtIn = SGDSPBuiltInPresetNames();
-    return self;
+    return [self initForReverb:NO];
+}
+
+- (void)savePreset:(NSString *)name {
+    if (_reverb) SGDSPSaveReverbPreset(name);
+    else SGDSPSaveUserPreset(name);
+}
+
+- (BOOL)loadPreset:(NSString *)name {
+    return _reverb ? SGDSPLoadReverbPreset(name) : SGDSPLoadUserPreset(name);
+}
+
+- (void)deletePreset:(NSString *)name {
+    if (_reverb) SGDSPDeleteReverbPreset(name);
+    else SGDSPDeleteUserPreset(name);
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    _footer = SGNote(@"Picking a preset turns Audio effects on and replaces the other effects' settings. A built-in "
-                      "preset leaves the Graphic EQ, your headphones' correction, as it is; your own presets keep every "
-                      "effect, the Graphic EQ too. What you had before the first pick is kept under Yours as Before presets. "
-                      "Swipe left on one of yours to delete it.");
+    _footer = SGNote(_reverb
+        ? @"A reverb preset is the reverb's settings, its Decay Rate EQ and Post EQ too, and nothing else. Picking one turns "
+           "the reverb and Audio effects on; with Lock Mix on, Mix stays as it is. What you had before the first pick is "
+           "kept under Yours as Before presets. Swipe left on one of yours to delete it."
+        : @"Picking a preset turns Audio effects on and replaces the other effects' settings. A built-in "
+           "preset leaves the Graphic EQ, your headphones' correction, as it is; your own presets keep every "
+           "effect, the Graphic EQ too. What you had before the first pick is kept under Yours as Before presets. "
+           "Swipe left on one of yours to delete it.");
     self.tableView.tableFooterView = _footer;
 }
 
@@ -76,7 +102,7 @@ static NSArray<NSString *> *userPresetNames(void) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    _mine = userPresetNames();
+    _mine = userPresetNames(_reverb);
     [self.tableView reloadData];
 }
 
@@ -91,10 +117,12 @@ static NSArray<NSString *> *userPresetNames(void) {
 }
 
 - (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section {
-    return section == 2 ? nil : SGSectionHeader(table, section == 0 ? @"Built in" : @"Yours");
+    if (section == 2 || (section == 0 && !_builtIn.count)) return nil;
+    return SGSectionHeader(table, section == 0 ? @"Built in" : @"Yours");
 }
 
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
+    if (section == 0 && !_builtIn.count) return CGFLOAT_MIN;
     return section == 2 ? SGSectionGap : UITableViewAutomaticDimension;
 }
 
@@ -109,7 +137,8 @@ static NSArray<NSString *> *userPresetNames(void) {
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = SGDequeueCell(table, @"preset");
     if (path.section == 2) {
-        SGFillCell(cell, @"Save current settings…", @"Every effect as it is now, under a name", nil, @"square.and.arrow.down");
+        SGFillCell(cell, @"Save current settings…", _reverb ? @"The reverb as it is now, under a name" : @"Every effect as it is now, under a name",
+                   nil, @"square.and.arrow.down");
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
         return cell;
     }
@@ -139,12 +168,12 @@ static NSArray<NSString *> *userPresetNames(void) {
     NSString *name = path.section == 1 ? _mine[(NSUInteger)path.row] : nil;
     // Loading Before presets itself is the way back, so it is never written over by its own pick.
     if (!_kept && ![name isEqualToString:kBeforePresets]) {
-        SGDSPSaveUserPreset(kBeforePresets);
+        [self savePreset:kBeforePresets];
         _kept = YES;
-        _mine = userPresetNames();
+        _mine = userPresetNames(_reverb);
     }
     if (path.section == 0) SGDSPLoadBuiltInPreset(path.row);
-    else if (!SGDSPLoadUserPreset(name)) return;
+    else if (![self loadPreset:name]) return;
     _picked = name ? [NSIndexPath indexPathForRow:(NSInteger)[_mine indexOfObject:name] inSection:1] : path;
     [table reloadSections:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 2)] withRowAnimation:UITableViewRowAnimationNone];
 }
@@ -154,8 +183,8 @@ static NSArray<NSString *> *userPresetNames(void) {
     NSString *name = _mine[(NSUInteger)path.row];
     UIContextualAction *delete = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:@"Delete"
         handler:^(UIContextualAction *action, UIView *view, void (^done)(BOOL)) {
-            SGDSPDeleteUserPreset(name);
-            self->_mine = userPresetNames();
+            [self deletePreset:name];
+            self->_mine = userPresetNames(self->_reverb);
             NSIndexPath *picked = self->_picked;
             if (picked.section == 1 && picked.row == path.row) self->_picked = nil;
             else if (picked.section == 1 && picked.row > path.row) self->_picked = [NSIndexPath indexPathForRow:picked.row - 1 inSection:1];
@@ -180,8 +209,8 @@ static NSArray<NSString *> *userPresetNames(void) {
     [alert addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSString *name = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (!name.length) return;
-        SGDSPSaveUserPreset(name);
-        self->_mine = userPresetNames();
+        [self savePreset:name];
+        self->_mine = userPresetNames(self->_reverb);
         self->_picked = [NSIndexPath indexPathForRow:(NSInteger)[self->_mine indexOfObject:name] inSection:1];
         [self.tableView reloadSections:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 2)] withRowAnimation:UITableViewRowAnimationFade];
     }]];
@@ -192,6 +221,20 @@ static NSArray<NSString *> *userPresetNames(void) {
 
 UIViewController *SGDSPPresetsPage(void) {
     return [SGDSPPresetList new];
+}
+
+NSString *SGDSPPresetsSummary(void) {
+    NSUInteger count = SGDSPUserPresetNames().count;
+    return count ? [NSString stringWithFormat:@"%lu yours", (unsigned long)count] : @"Built in";
+}
+
+UIViewController *SGDSPReverbPresetsPage(void) {
+    return [[SGDSPPresetList alloc] initForReverb:YES];
+}
+
+NSString *SGDSPReverbPresetsSummary(void) {
+    NSUInteger count = SGDSPReverbUserPresetNames().count;
+    return count ? [NSString stringWithFormat:@"%lu saved", (unsigned long)count] : @"None yet";
 }
 
 #pragma mark - headphones

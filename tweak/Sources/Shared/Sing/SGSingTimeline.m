@@ -40,14 +40,10 @@ SGSingTimeline *SGSingTimelineCreate(uint32_t capacity, uint32_t reserve) {
     t->dry = calloc((size_t)capacity * 2, sizeof(float));
     t->vocals = calloc((size_t)capacity * 2, sizeof(float));
     if (!t->dry || !t->vocals) { SGSingTimelineDestroy(t); return NULL; }
+    // The old "medium room" at its own 22 % mix, in today's values (see SGDSPReverbLegacyValues), so the room
+    // keeps about the size it had.
     SGDSPReverbParams roomParams = {
-        .space = 1.2,
-        .decayRate = 100.0,
-        .brightness = 0.0,
-        .character = 20.0,
-        .distance = 20.0,
-        .width = 100.0,
-        .amount = 100.0,
+        .space = 0.9, .decayRate = 100, .brightness = 43, .character = 33, .distance = 17, .width = 100, .amount = 22,
     };
     t->room = SGDSPReverbCreate(SGSingSampleRate, roomParams);
     atomic_store(&t->distanceBits, floatBits(1.5f));

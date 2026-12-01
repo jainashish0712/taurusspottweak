@@ -1,20 +1,47 @@
+#pragma once
 #import <stdbool.h>
 #import <stddef.h>
 #import <stdint.h>
 #import "SGDSPFilters.h"
 
-#ifndef _SGDSP_REVERB_PARAMS_DEFINED_
-#define _SGDSP_REVERB_PARAMS_DEFINED_
+// A band of the reverb's Decay Rate EQ or Post EQ.
+typedef enum {
+    SGDSPBandBell, SGDSPBandLowShelf, SGDSPBandHighShelf,
+    SGDSPBandNotch,                    // Decay Rate EQ only
+    SGDSPBandLowCut, SGDSPBandHighCut, // Post EQ only, 12 dB/octave
+    SGDSPBandShapeCount
+} SGDSPBandShape;
+
+enum { SGDSPReverbMaxBands = 6 };
+
 typedef struct {
-    double space;       // 0.2 ... 10.0 s
-    double decayRate;   // 50 ... 200 %
-    double brightness;  // -100 ... +100 %
-    double character;   // 0 ... 100 %
-    double distance;    // 0 ... 100 %
-    double width;       // 0 ... 120 %
-    double amount;      // 0 ... 100 %
+    int shape;          // SGDSPBandShape
+    double frequency;   // Hz, 20 ... 20000
+    double value;       // Decay Rate EQ: % of the decay, 25 ... 400; Post EQ: dB, -30 ... +30. Unused by notch and cuts.
+    double q;           // 0.1 ... 10
+    bool enabled;
+} SGDSPReverbBand;
+
+// The reverb's controls, in the units the settings store them in (AudioEffects.h), after FabFilter Pro-R's. The
+// sound is Geode's engine (vendor/audio/geode, SGDSPReverb.mm), a clean-room reverb after Pro-R, not Pro-R itself.
+typedef struct {
+    double space;       // s, 0.3 ... 8: the room (Geode's 14, steplessly) and its natural decay
+    double decayRate;   // %, 25 ... 400 of Space's decay
+    double brightness;  // %, -100 dark ... +100 bright: high frequency absorption
+    double character;   // %, 0 ... 100: modulation, early reflections and late echoes, chorus-like past 50
+    double distance;    // %, 0 close ... 100 far: brighter, plainer early reflections up close, a slower build-up far
+    double width;       // %, 0 mono ... 100 ... 120 the side raised
+    double amount;      // %, 0 ... 100 wet mix
+    int style;          // 0 Modern, 1 Vintage, 2 Plate
+    double thickness;   // %, 0 ... 100: density and saturation
+    double predelay;    // ms, 0 ... 500
+    double ducking;     // %, 0 ... 100: the reverb steps back while the dry sound plays
+    bool autoGate;      // the reverb is cut when the dry sound stops
+    double gateHold;    // ms, 0 ... 2000, how long the gate waits
+    bool freeze;        // the reverb holds what it has, for good, and takes no more
+    int decayBandCount, postBandCount;
+    SGDSPReverbBand decayBands[SGDSPReverbMaxBands], postBands[SGDSPReverbMaxBands];
 } SGDSPReverbParams;
-#endif
 
 typedef void (*SGDSPRun)(void *state, float *left, float *right, uint32_t frames);
 typedef void (*SGDSPFree)(void *state);
@@ -63,12 +90,13 @@ SGDSPCrossfeed *SGDSPCrossfeedCreate(double rate, int preset);
 void SGDSPCrossfeedSet(SGDSPCrossfeed *crossfeed, int preset);
 void SGDSPCrossfeedRun(void *crossfeed, float *left, float *right, uint32_t frames);
 
-enum { SGDSPReverbPresetCount = 3 };
 typedef struct SGDSPReverb SGDSPReverb;
 SGDSPReverb *SGDSPReverbCreate(double rate, SGDSPReverbParams params);
 void SGDSPReverbSet(SGDSPReverb *reverb, SGDSPReverbParams params);
 void SGDSPReverbRun(void *reverb, float *left, float *right, uint32_t frames);
 void SGDSPReverbFree(void *reverb);
+// A band's filter at `gainDB` (bells and shelves; notch and cuts take none), as the reverb runs it.
+SGBiquad SGDSPReverbBandFilter(const SGDSPReverbBand *band, double rate, double gainDB);
 
 typedef struct SGDSPLiveprog SGDSPLiveprog;
 SGDSPLiveprog *SGDSPLiveprogCreate(const char *script, const char *scriptName, double rate, char *error, size_t errorSize);

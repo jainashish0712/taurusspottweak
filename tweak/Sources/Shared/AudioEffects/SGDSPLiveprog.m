@@ -343,7 +343,7 @@ NSArray<SGDSPLiveprogSlider *> *SGDSPLiveprogParseSliders(NSString *scriptName, 
                     slider.label = label;
                     slider.key = [NSString stringWithFormat:@"spotifyglass.dsp.liveprog.slider.%@.%ld", cleanName, (long)slider.index];
 
-                    SGDSPRegisterRange(slider.key, (SGDSPRange){minVal, maxVal, slider.step, defVal});
+                    SGDSPRegisterRange(slider.key, (SGDSPRange){.min = minVal, .max = maxVal, .fallback = defVal, .step = slider.step});
                     [sliders addObject:slider];
                     if (num >= nextSequential) nextSequential = num + 1;
                 }
