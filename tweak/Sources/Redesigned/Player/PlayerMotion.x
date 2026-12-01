@@ -509,16 +509,12 @@ static void setCoverShown(BOOL shown, BOOL animated) {
     fadeCoverMask(covers, mask, 0, animated, nil);
 }
 
+// A clip showing hides the cover whatever the background; without one, the background's own rule.
 BOOL SGRPlayerCoverShouldBeShown(void) {
-    SGRPlayerBackgroundKind background = SGRPlayerBackground();
+    if (sg_motion) return NO;
+    SGRPlayerBackgroundKind background = SGRPlayerBaseBackground();
     if (background == SGRPlayerBackgroundFill) return NO;
     if (background == SGRPlayerBackgroundKawarp) return !SGFlag(SGRKeyKawarpCoverHidden, NO);
-    if (background == SGRPlayerBackgroundAnimated) {
-        if (sg_motion) return NO;
-        SGRPlayerBackgroundKind fallback = SGRPlayerAnimatedFallback();
-        if (fallback == SGRPlayerBackgroundFill) return NO;
-        if (fallback == SGRPlayerBackgroundKawarp) return !SGFlag(SGRKeyKawarpCoverHidden, NO);
-    }
     return YES;
 }
 
@@ -740,15 +736,14 @@ static void videoSurface(id unit, BOOL attached) {
 
 // A skip on screen leaves the last clip a moment for the next one's to cross over, and the same track
 // walked again (its Canvas came late) keeps its clip until the new one does. Otherwise the clip goes: at
-// once where it cannot be seen, with a fade for Spotify's video, under Reduce Motion or Low Power Mode, and
-// when the background is not Animated.
+// once where it cannot be seen, with a fade for Spotify's video, and under Reduce Motion or Low Power Mode.
 static BOOL beginTrack(NSString *track) {
     sg_track = track;
     sg_begun++;
     BOOL blurLyrics = SGRPlayerLyricsOpen() && lyricsBlurEnabledForTrack(track);
     [sg_motion setBlurred:blurLyrics animated:sg_motion.window != nil];
-    // Read on every track, since the ⋯ menu switches it.
-    BOOL wanted = SGRPlayerBackground() == SGRPlayerBackgroundAnimated && !videoShowing() && motionAllowed();
+    // Any background: a song with a Canvas or a moving cover shows it, one without keeps the chosen background.
+    BOOL wanted = !videoShowing() && motionAllowed();
     if (wanted && [track isEqualToString:sg_shown]) return YES;
     if (!wanted || !seen(sg_motion)) {
         clear(YES);

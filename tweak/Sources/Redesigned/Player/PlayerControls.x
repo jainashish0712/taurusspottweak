@@ -419,6 +419,18 @@ static BOOL isNowPlayingBar(UIView *view) {
     return NO;
 }
 
+// The capsule ends on the slider's own track pieces only: a view lying on the track's line and as tall as it,
+// rounded by its own height (mid animation between rest and held too), and only written when it changes.
+static void roundIfTrack(UIView *view, UISlider *slider, CGRect track) {
+    CGRect frame = [slider convertRect:view.bounds fromView:view];
+    CGFloat height = frame.size.height;
+    if (height <= 0 || fabs(height - track.size.height) > 3 || fabs(CGRectGetMidY(frame) - CGRectGetMidY(track)) > 3) return;
+    CGFloat radius = height / 2;
+    if (view.layer.cornerRadius != radius) view.layer.cornerRadius = radius;
+    if (view.layer.cornerCurve != kCACornerCurveContinuous) view.layer.cornerCurve = kCACornerCurveContinuous;
+    if (!view.clipsToBounds) view.clipsToBounds = YES;
+}
+
 %hook _TtCO17NowPlaying_ECMKit11ProgressBar6Slider
 - (BOOL)isTracking {
     if (isNowPlayingBar((UIView *)self)) return %orig;
@@ -428,21 +440,10 @@ static BOOL isNowPlayingBar(UIView *view) {
     %orig;
     if (isNowPlayingBar((UIView *)self)) return;
     UISlider *slider = (UISlider *)self;
-    CGFloat height = slider.isTracking ? kSeekTrackHeld : kSeekTrackRest;
-    CGFloat radius = height / 2.0;
+    CGRect track = [slider trackRectForBounds:slider.bounds];
     for (UIView *sub in slider.subviews) {
-        if (sub.bounds.size.height > 0 && sub.bounds.size.height <= kSeekTrackHeld + 8) {
-            sub.layer.cornerRadius = radius;
-            sub.layer.cornerCurve = kCACornerCurveContinuous;
-            sub.clipsToBounds = YES;
-        }
-        for (UIView *child in sub.subviews) {
-            if (child.bounds.size.height > 0 && child.bounds.size.height <= kSeekTrackHeld + 8) {
-                child.layer.cornerRadius = radius;
-                child.layer.cornerCurve = kCACornerCurveContinuous;
-                child.clipsToBounds = YES;
-            }
-        }
+        roundIfTrack(sub, slider, track);
+        for (UIView *child in sub.subviews) roundIfTrack(child, slider, track);
     }
 }
 - (CGRect)trackRectForBounds:(CGRect)bounds {

@@ -440,10 +440,7 @@ static void shape(CAShapeLayer *layer, const float *bands, CGFloat width, CGFloa
 static SGRVisualiserView *sg_view;
 
 BOOL SGRPlayerVisualiserShowing(void) {
-    SGRPlayerBackgroundKind background = SGRPlayerBackground();
-    return background == SGRPlayerBackgroundVisualiser
-        || (background == SGRPlayerBackgroundAnimated
-            && SGRPlayerAnimatedFallback() == SGRPlayerBackgroundVisualiser);
+    return SGRPlayerBaseBackground() == SGRPlayerBackgroundVisualiser;
 }
 
 // One preview view, reused: the Player page tears its old one down on every tap of the background control,
@@ -1032,12 +1029,8 @@ struct KawarpUniforms {
 static SGRKawarpView *sg_kawarpView;
 
 BOOL SGRPlayerKawarpShowing(void) {
-    SGRPlayerBackgroundKind background = SGRPlayerBackground();
-    return background == SGRPlayerBackgroundKawarp
-        || background == SGRPlayerBackgroundFill
-        || (background == SGRPlayerBackgroundAnimated
-            && (SGRPlayerAnimatedFallback() == SGRPlayerBackgroundKawarp
-                || SGRPlayerAnimatedFallback() == SGRPlayerBackgroundFill));
+    SGRPlayerBackgroundKind background = SGRPlayerBaseBackground();
+    return background == SGRPlayerBackgroundKawarp || background == SGRPlayerBackgroundFill;
 }
 
 UIView *SGRPlayerKawarpPreview(void) {
@@ -1054,9 +1047,7 @@ static void layOutKawarp(SGRArtworkField *field) {
     CGRect frame = CGRectMake(0, 0, size.width, MAX(size.height, screen) + field.bleed.bottom);
     if (!CGRectEqualToRect(sg_kawarpView.frame, frame)) sg_kawarpView.frame = frame;
 
-    SGRPlayerBackgroundKind background = SGRPlayerBackground();
-    BOOL isFill = (background == SGRPlayerBackgroundFill)
-        || (background == SGRPlayerBackgroundAnimated && SGRPlayerAnimatedFallback() == SGRPlayerBackgroundFill);
+    BOOL isFill = SGRPlayerBaseBackground() == SGRPlayerBackgroundFill;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (isFill) {

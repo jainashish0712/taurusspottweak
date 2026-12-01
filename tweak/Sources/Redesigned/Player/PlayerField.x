@@ -44,8 +44,9 @@ SGRArtworkField *SGRPlayerField(void) {
 }
 
 SGRPlayerBackgroundKind SGRPlayerBackground(void) {
-    NSInteger kind = SGInt(SGRKeyPlayerBackground, SGEnabled(SGRKeyPlayerMotion) ? SGRPlayerBackgroundColours : SGRPlayerBackgroundStill);
-    return kind >= SGRPlayerBackgroundStill && kind <= SGRPlayerBackgroundKawarp ? kind : SGRPlayerBackgroundColours;
+    // Kawarp until one is chosen; Still for whoever turned the old Moving background switch off.
+    NSInteger kind = SGInt(SGRKeyPlayerBackground, SGEnabled(SGRKeyPlayerMotion) ? SGRPlayerBackgroundKawarp : SGRPlayerBackgroundStill);
+    return kind >= SGRPlayerBackgroundStill && kind <= SGRPlayerBackgroundKawarp ? kind : SGRPlayerBackgroundKawarp;
 }
 
 SGRPlayerBackgroundKind SGRPlayerAnimatedFallback(void) {
@@ -62,13 +63,18 @@ SGRPlayerBackgroundKind SGRPlayerAnimatedFallback(void) {
     return choices[index];
 }
 
+SGRPlayerBackgroundKind SGRPlayerBaseBackground(void) {
+    SGRPlayerBackgroundKind kind = SGRPlayerBackground();
+    return kind == SGRPlayerBackgroundAnimated ? SGRPlayerAnimatedFallback() : kind;
+}
+
 NSArray<NSString *> *SGRPlayerBackgroundNames(void) {
     return @[@"Still", @"Colors", @"Fluid", @"Animated", @"Visualiser", @"Fill", @"Kawarp"];
 }
 
 void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackgroundKind kind) {
     if (!field) return;
-    if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerAnimatedFallback();
+    if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerAnimatedFallback();   // the same as SGRPlayerBaseBackground()
     BOOL fluid = kind == SGRPlayerBackgroundFluid
         || kind == SGRPlayerBackgroundVisualiser;
     field.flows = kind == SGRPlayerBackgroundColours;

@@ -47,7 +47,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
         @"The cover, blurred and held still.",
         @"The cover's colors, drifting slowly.",
         @"The cover itself, blurred and slowly turning. It rests while a song is paused.",
-        @"The song's Canvas or the album's moving cover, else Fluid. The player's ⋯ menu switches between all seven backgrounds.",
+        @"The song's Canvas or the album's moving cover, else the fallback below. Every background shows a song's video when it has one; this one picks what shows when it does not. The player's ⋯ menu switches between all seven backgrounds.",
         @"The song's sound as gentle hills in the cover's colors, over Fluid held still. They settle while a song is paused.",
         @"The cover fades into progressively stronger blur over a dark tint sampled from its lower edge.",
         @"Fluid domain warping over the cover using Kawase blur and multi-octave simplex noise.",
@@ -441,9 +441,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     backgrounds.apportionsSegmentWidthsByContent = YES;
 
     SGModRow *lowData = SGOptionRow(@"Download in Low Data Mode", @"Up to about 7 MB a song", SGKeyMotionLowData);
-    lowData.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; };
+    // A song's video shows over every background, so where it comes from matters for all of them.
     SGModRow *sources = SGMotionSourcesRow();
-    sources.visible = lowData.visible;
 
     __block __weak UITableViewController *weakPage;
     __weak SGRPlayerShowcase *weakShowcase = showcase;
@@ -480,7 +479,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                                                @"Background shown when Canvas is unavailable or cannot play",
                                                SGRKeyPlayerAnimatedFallback,
                                                @[@"Still", @"Colors", @"Fluid", @"Visualiser", @"Fill", @"Kawarp"], 5);
-    animatedFallback.visible = lowData.visible;
+    animatedFallback.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; };
     animatedFallback.chosen = ^(NSInteger index) {
         (void)index;
         SGRArtworkField *field = SGRPlayerField();
@@ -578,9 +577,9 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                       }, refreshArtworkOpacity),
         opacitySlider(@"Fluid artwork opacity", SGRKeyPlayerFluidOpacity, fluidBackdrop, refreshArtworkOpacity),
         opacitySlider(@"Canvas blur opacity", SGRKeyPlayerCanvasBlurOpacity,
-                      ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; }, refreshBlurOpacity),
+                      ^BOOL { return YES; }, refreshBlurOpacity),   // a song's video shows over every background
         opacitySlider(@"Lyrics blur opacity", SGRKeyPlayerLyricsBlurOpacity,
-                      ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; }, refreshBlurOpacity),
+                      ^BOOL { return YES; }, refreshBlurOpacity),   // a song's video shows over every background
         opacitySlider(@"Visualiser lyrics blur opacity", SGRKeyPlayerVisualiserBlurOpacity,
                       ^BOOL {
                           SGRPlayerBackgroundKind kind = SGRPlayerBackground();

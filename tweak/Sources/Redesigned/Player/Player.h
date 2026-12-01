@@ -17,6 +17,9 @@ typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
 };
 SGRPlayerBackgroundKind SGRPlayerBackground(void);
 SGRPlayerBackgroundKind SGRPlayerAnimatedFallback(void);
+// What the player draws while no clip shows: the chosen background, or Animated's fallback. A song's Canvas or
+// moving cover plays over any of them (PlayerMotion.x), so the draw side asks this plus SGRPlayerMotionShowing().
+SGRPlayerBackgroundKind SGRPlayerBaseBackground(void);
 NSArray<NSString *> *SGRPlayerBackgroundNames(void);
 
 #define SGRKeyPlayerBackdropOpacity @"spotifyglass.redesign.player.backdropOpacity"
