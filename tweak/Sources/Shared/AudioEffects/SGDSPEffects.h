@@ -4,10 +4,6 @@
 #import <stdint.h>
 #import "SGDSPFilters.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // A band of the reverb's Decay Rate EQ or Post EQ.
 typedef enum {
     SGDSPBandBell, SGDSPBandLowShelf, SGDSPBandHighShelf,
@@ -107,7 +103,3 @@ SGDSPLiveprog *SGDSPLiveprogCreate(const char *script, const char *scriptName, d
 void SGDSPLiveprogRun(void *liveprog, float *left, float *right, uint32_t frames);
 void SGDSPLiveprogFree(void *liveprog);
 void SGDSPLiveprogSetSlider(SGDSPLiveprog *liveprog, int index, double value);
-
-#ifdef __cplusplus
-}
-#endif

@@ -9,6 +9,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Shared/Stems/SGStemsBridge.h"
 #import "Shared/Stems/SGSpleeterModelManager.h"
+#import "Shared/Stems/SCNetModelManager.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
@@ -201,7 +202,7 @@ static void stripSliderThumb(UISlider *slider) {
     [self refreshControlsState];
 
     __weak __typeof__(self) weakSelf = self;
-    self.modelStatusObserver = [NSNotificationCenter.defaultCenter addObserverForName:SGSpleeterModelStatusDidChangeNotification
+    self.modelStatusObserver = [NSNotificationCenter.defaultCenter addObserverForName:SCNetModelStatusDidChangeNotification
                                                                               object:nil
                                                                                queue:NSOperationQueue.mainQueue
                                                                           usingBlock:^(NSNotification * _Nonnull note) {
@@ -252,17 +253,17 @@ static void stripSliderThumb(UISlider *slider) {
     if (gpu >= 0.0f) {
         self.telemetryLabel.text = [NSString stringWithFormat:@"CPU: %.0f%% • GPU: %.0f%%", cpu, gpu];
         if (self.modelDetailLabel) {
-            SGSpleeterModelManager *mgr = [SGSpleeterModelManager sharedManager];
+            SCNetModelManager *mgr = [SCNetModelManager sharedManager];
             if (mgr.isModelReady) {
-                self.modelDetailLabel.text = [NSString stringWithFormat:@"Engine: Apple Neural Engine (ANE) / GPU\nRealtime: CPU %.0f%% • GPU %.0f%% • %@", cpu, gpu, thermal];
+                self.modelDetailLabel.text = [NSString stringWithFormat:@"Engine: Core ML (CPU + GPU)\nRealtime: CPU %.0f%% • GPU %.0f%% • %@", cpu, gpu, thermal];
             }
         }
     } else {
         self.telemetryLabel.text = [NSString stringWithFormat:@"CPU: %.0f%% • %@", cpu, thermal];
         if (self.modelDetailLabel) {
-            SGSpleeterModelManager *mgr = [SGSpleeterModelManager sharedManager];
+            SCNetModelManager *mgr = [SCNetModelManager sharedManager];
             if (mgr.isModelReady) {
-                self.modelDetailLabel.text = [NSString stringWithFormat:@"Engine: Apple Neural Engine (ANE) / GPU\nRealtime: CPU %.0f%% • %@", cpu, thermal];
+                self.modelDetailLabel.text = [NSString stringWithFormat:@"Engine: Core ML (CPU + GPU)\nRealtime: CPU %.0f%% • %@", cpu, thermal];
             }
         }
     }
@@ -339,7 +340,7 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
 
     UILabel *subtitleLabel = [[UILabel alloc] init];
     subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    subtitleLabel.text = @"Spleeter 4-Stem Neural Audio Engine";
+    subtitleLabel.text = @"SCNet 4-Stem Neural Audio Engine";
     subtitleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
     subtitleLabel.textColor = SGRSecondary();
     [header addSubview:subtitleLabel];
@@ -484,7 +485,7 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
 
     UILabel *modelTitle = [[UILabel alloc] init];
     modelTitle.translatesAutoresizingMaskIntoConstraints = NO;
-    modelTitle.text = @"Spleeter 4-Stem (Apple Neural Engine)";
+    modelTitle.text = @"SCNet 4-Stem (Core ML)";
     modelTitle.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     modelTitle.textColor = SGRPrimary();
 
@@ -506,34 +507,36 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
     modelHeaderRow.alignment = UIStackViewAlignmentCenter;
     [modelCard addSubview:modelHeaderRow];
 
-    self.importModelButton = [self createActionButtonWithTitle:@"Import from Files"
-                                                          icon:@"folder.badge.plus"
-                                                        action:@selector(importModelTapped)
-                                                   destructive:NO];
-
-    self.downloadURLButton = [self createActionButtonWithTitle:@"Download via URL"
-                                                          icon:@"arrow.down.circle"
-                                                        action:@selector(downloadFromURLTapped)
-                                                   destructive:NO];
+    // Future scope, parked: Spleeter-only model management. SCNetModelManager has no import, URL or delete.
+    // self.importModelButton = [self createActionButtonWithTitle:@"Import from Files"
+    //                                                       icon:@"folder.badge.plus"
+    //                                                     action:@selector(importModelTapped)
+    //                                                destructive:NO];
+    //
+    // self.downloadURLButton = [self createActionButtonWithTitle:@"Download via URL"
+    //                                                       icon:@"arrow.down.circle"
+    //                                                     action:@selector(downloadFromURLTapped)
+    //                                                destructive:NO];
 
     self.reloadEngineButton = [self createActionButtonWithTitle:@"Reload Runtime"
                                                            icon:@"arrow.clockwise.circle"
                                                          action:@selector(reloadEngineTapped)
                                                     destructive:NO];
 
-    self.deleteModelButton = [self createActionButtonWithTitle:@"Delete Model"
-                                                          icon:@"trash"
-                                                        action:@selector(deleteModelTapped)
-                                                   destructive:YES];
+    // self.deleteModelButton = [self createActionButtonWithTitle:@"Delete Model"
+    //                                                       icon:@"trash"
+    //                                                     action:@selector(deleteModelTapped)
+    //                                                destructive:YES];
+    //
+    // UIStackView *btnRow1 = [[UIStackView alloc] initWithArrangedSubviews:@[self.importModelButton, self.downloadURLButton]];
+    // btnRow1.translatesAutoresizingMaskIntoConstraints = NO;
+    // btnRow1.axis = UILayoutConstraintAxisHorizontal;
+    // btnRow1.spacing = 8.0;
+    // btnRow1.distribution = UIStackViewDistributionFillEqually;
+    // [modelCard addSubview:btnRow1];
 
-    UIStackView *btnRow1 = [[UIStackView alloc] initWithArrangedSubviews:@[self.importModelButton, self.downloadURLButton]];
-    btnRow1.translatesAutoresizingMaskIntoConstraints = NO;
-    btnRow1.axis = UILayoutConstraintAxisHorizontal;
-    btnRow1.spacing = 8.0;
-    btnRow1.distribution = UIStackViewDistributionFillEqually;
-    [modelCard addSubview:btnRow1];
-
-    UIStackView *btnRow2 = [[UIStackView alloc] initWithArrangedSubviews:@[self.reloadEngineButton, self.deleteModelButton]];
+    // UIStackView *btnRow2 = [[UIStackView alloc] initWithArrangedSubviews:@[self.reloadEngineButton, self.deleteModelButton]];
+    UIStackView *btnRow2 = [[UIStackView alloc] initWithArrangedSubviews:@[self.reloadEngineButton]];
     btnRow2.translatesAutoresizingMaskIntoConstraints = NO;
     btnRow2.axis = UILayoutConstraintAxisHorizontal;
     btnRow2.spacing = 8.0;
@@ -548,14 +551,15 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
         [modelHeaderRow.trailingAnchor constraintEqualToAnchor:modelCard.trailingAnchor constant:-14],
         [modelHeaderRow.topAnchor constraintEqualToAnchor:modelCard.topAnchor constant:12],
 
-        [btnRow1.leadingAnchor constraintEqualToAnchor:modelCard.leadingAnchor constant:14],
-        [btnRow1.trailingAnchor constraintEqualToAnchor:modelCard.trailingAnchor constant:-14],
-        [btnRow1.topAnchor constraintEqualToAnchor:modelHeaderRow.bottomAnchor constant:12],
-        [btnRow1.heightAnchor constraintEqualToConstant:36],
+        // [btnRow1.leadingAnchor constraintEqualToAnchor:modelCard.leadingAnchor constant:14],
+        // [btnRow1.trailingAnchor constraintEqualToAnchor:modelCard.trailingAnchor constant:-14],
+        // [btnRow1.topAnchor constraintEqualToAnchor:modelHeaderRow.bottomAnchor constant:12],
+        // [btnRow1.heightAnchor constraintEqualToConstant:36],
 
         [btnRow2.leadingAnchor constraintEqualToAnchor:modelCard.leadingAnchor constant:14],
         [btnRow2.trailingAnchor constraintEqualToAnchor:modelCard.trailingAnchor constant:-14],
-        [btnRow2.topAnchor constraintEqualToAnchor:btnRow1.bottomAnchor constant:8],
+        // [btnRow2.topAnchor constraintEqualToAnchor:btnRow1.bottomAnchor constant:8],
+        [btnRow2.topAnchor constraintEqualToAnchor:modelHeaderRow.bottomAnchor constant:12],
         [btnRow2.heightAnchor constraintEqualToConstant:36],
         [btnRow2.bottomAnchor constraintEqualToAnchor:modelCard.bottomAnchor constant:-12],
     ]];
@@ -759,6 +763,39 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
 #pragma mark - State Refresh
 
 - (void)updateModelStatusUI {
+    SCNetModelManager *mgr = [SCNetModelManager sharedManager];
+    BOOL ready = mgr.isModelReady;
+    self.modelDownloadProgress.hidden = mgr.state != SCNetModelStateDownloading;
+    self.reloadEngineButton.alpha = ready ? 1.0f : 0.4f;
+    self.reloadEngineButton.enabled = ready;
+
+    if (ready) {
+        // SCNetEngine.mm plays everything kDelayFrames (9 s) behind Spotify while stems are on.
+        self.modelStatusLabel.text = SGStemsIsEnabled() ? @"● SCNet active, sound plays 9 s behind" : @"● SCNet ready";
+        self.modelStatusLabel.textColor = SGRAccent();
+        self.modelDetailLabel.text = @"Engine: Core ML (CPU + GPU)";
+        self.modelDetailLabel.textColor = SGRSecondary();
+    } else if (mgr.state == SCNetModelStateDownloading) {
+        self.modelStatusLabel.text = mgr.statusMessage ?: @"Downloading SCNet model…";
+        self.modelStatusLabel.textColor = [UIColor systemOrangeColor];
+        self.modelDetailLabel.text = @"45 MB from Hugging Face (Ocean82/scnet-base)";
+        self.modelDetailLabel.textColor = SGRTertiary();
+        self.modelDownloadProgress.progress = mgr.downloadProgress;
+    } else if (mgr.state == SCNetModelStateFailed) {
+        self.modelStatusLabel.text = @"Model download failed";
+        self.modelStatusLabel.textColor = [UIColor systemRedColor];
+        self.modelDetailLabel.text = mgr.statusMessage ?: @"Turn stems off and on to try again.";
+        self.modelDetailLabel.textColor = [UIColor systemRedColor];
+    } else {
+        self.modelStatusLabel.text = @"SCNet model not installed";
+        self.modelStatusLabel.textColor = SGRSecondary();
+        self.modelDetailLabel.text = @"Turn on stems to download it (45 MB).";
+        self.modelDetailLabel.textColor = SGRTertiary();
+    }
+}
+
+#if 0 // Future scope, parked: the Spleeter model card's states.
+- (void)updateSpleeterModelStatusUI {
     SGSpleeterModelManager *mgr = [SGSpleeterModelManager sharedManager];
     NSString *sizeStr = [mgr installedModelSizeString];
 
@@ -821,6 +858,7 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
         self.reloadEngineButton.enabled = NO;
     }
 }
+#endif
 
 - (void)refreshControlsState {
     self.stemsMasterSwitch.on = SGStemsIsEnabled();
@@ -842,6 +880,7 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
 
 #pragma mark - Actions
 
+#if 0 // Future scope, parked: Spleeter-only model actions (their buttons are commented out above).
 - (void)importModelTapped {
     NSArray<UTType *> *types = @[UTTypeZIP, UTTypeFolder];
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
@@ -882,6 +921,7 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
+#endif
 
 - (void)reloadEngineTapped {
     SGStemsReloadSpleeter();
@@ -895,6 +935,7 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+#if 0 // Future scope, parked: Spleeter-only delete and Files import.
 - (void)deleteModelTapped {
     SGSpleeterModelManager *mgr = [SGSpleeterModelManager sharedManager];
     if (!mgr.isModelReady) return;
@@ -968,10 +1009,12 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
     [self updateModelStatusUI];
 }
+#endif
 
 - (void)stemsMasterToggled:(UISwitch *)sender {
     if (sender.isOn) {
-        SGSpleeterModelManager *mgr = [SGSpleeterModelManager sharedManager];
+        // SGSpleeterModelManager *mgr = [SGSpleeterModelManager sharedManager];
+        SCNetModelManager *mgr = [SCNetModelManager sharedManager];
         if (!mgr.isModelReady) {
             [mgr startDownloadIfNeeded];
         }

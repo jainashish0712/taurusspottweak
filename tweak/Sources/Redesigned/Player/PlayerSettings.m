@@ -47,10 +47,11 @@ static NSArray<NSString *> *backgroundNotes(void) {
         @"The cover, blurred and held still.",
         @"The cover's colors, drifting slowly.",
         @"The cover itself, blurred and slowly turning. It rests while a song is paused.",
-        @"The song's Canvas or the album's moving cover, else the fallback below. Every background shows a song's video when it has one; this one picks what shows when it does not. The player's ⋯ menu switches between all seven backgrounds.",
+        @"The song's Canvas or the album's moving cover, else the fallback below. Every background shows a song's video when it has one; this one picks what shows when it does not. The player's ⋯ menu switches between all eight backgrounds.",
         @"The song's sound as gentle hills in the cover's colors, over Fluid held still. They settle while a song is paused.",
         @"The cover fades into progressively stronger blur over a dark tint sampled from its lower edge.",
         @"Fluid domain warping over the cover using Kawase blur and multi-octave simplex noise.",
+        @"The song's spectrum as glowing lines stacked into the distance, newest at the front, in the cover's color.",
     ];
 }
 
@@ -62,7 +63,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
 
 @implementation SGRPlayerShowcase {
     SGRArtworkField *_field;
-    UIView *_motion, *_visualiser, *_kawarp;
+    UIView *_motion, *_visualiser, *_kawarp, *_pleasures;
     UIImageView *_cover;
     SGMarqueeLabel *_title, *_artist;
     UIView *_progress, *_progressFill;
@@ -217,7 +218,11 @@ static NSArray<NSString *> *backgroundNotes(void) {
         self->_kawarp = effectiveKind == SGRPlayerBackgroundKawarp && !self->_motion
             ? SGRPlayerKawarpPreview() : nil;
         if (self->_kawarp) [self insertSubview:self->_kawarp aboveSubview:self->_field];
-        self->_field.motionHeld = SGPlayerState().isPaused || self->_motion != nil || self->_visualiser != nil || self->_kawarp != nil;
+        [self->_pleasures removeFromSuperview];
+        self->_pleasures = effectiveKind == SGRPlayerBackgroundPleasures && !self->_motion ? SGRPlayerPleasuresPreview() : nil;
+        if (self->_pleasures) [self insertSubview:self->_pleasures aboveSubview:self->_field];
+        self->_field.motionHeld = SGPlayerState().isPaused || self->_motion != nil || self->_visualiser != nil || self->_kawarp != nil
+            || self->_pleasures != nil;
     };
     self.accessibilityValue = [SGRPlayerBackgroundNames()[(NSUInteger)kind] stringByAppendingString:@" background"];
     if (animated && self.window) {
@@ -266,6 +271,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
     _motion.frame = bounds;
     _visualiser.frame = bounds;
     _kawarp.frame = bounds;
+    _pleasures.frame = bounds;
 
     _cover.frame = CGRectMake(kCardPadding, h - kCardPadding - kCoverSide, kCoverSide, kCoverSide);
     CGFloat x = CGRectGetMaxX(_cover.frame) + 12, width = w - kCardPadding - x;
@@ -468,6 +474,12 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerAnimatedFallback();
         return kind == SGRPlayerBackgroundKawarp;
     };
+    BOOL (^pleasuresBackdrop)(void) = ^BOOL {
+        SGRPlayerBackgroundKind kind = SGRPlayerBackground();
+        if (kind == SGRPlayerBackgroundAnimated) kind = SGRPlayerAnimatedFallback();
+        return kind == SGRPlayerBackgroundPleasures;
+    };
+    void (^refreshPleasures)(void) = ^{ SGRPlayerPleasuresUpdate(); };
     void (^refreshKawarp)(void) = ^{
         [weakShowcase reloadBackgroundAnimated:NO];
     };
@@ -478,7 +490,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     SGModRow *animatedFallback = SGChoiceRow(@"Animated fallback",
                                                @"Background shown when Canvas is unavailable or cannot play",
                                                SGRKeyPlayerAnimatedFallback,
-                                               @[@"Still", @"Colors", @"Fluid", @"Visualiser", @"Fill", @"Kawarp"], 5);
+                                               @[@"Still", @"Colors", @"Fluid", @"Visualiser", @"Fill", @"Kawarp", @"Pleasures"], 5);
     animatedFallback.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; };
     animatedFallback.chosen = ^(NSInteger index) {
         (void)index;
@@ -488,6 +500,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGRPlayerMotionCoverLaidOut();
         SGRPlayerVisualiserUpdate();
         SGRPlayerKawarpUpdate();
+        SGRPlayerPleasuresUpdate();
         SGRPlayerHoldField();
         [weakShowcase reloadBackgroundAnimated:NO];
         [weakPage.tableView reloadData];
@@ -567,6 +580,15 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         kawarpReset,
     ];
 
+    SGModRow *smooth = SGOptionRow(@"Smooth", @"120 frames a second instead of 60", SGRKeyPleasuresSmooth);
+    smooth.visible = pleasuresBackdrop;
+    smooth.changed = ^(BOOL on) { (void)on; SGRPlayerPleasuresUpdate(); };
+    NSArray<SGModRow *> *pleasuresRows = @[
+        smooth,
+        kawarpSlider(@"Glow", SGRKeyPleasuresGlow, 0.0, 2.0, 0.05, 1.0, 100.0, @"%.0f%%", pleasuresBackdrop, refreshPleasures),
+        kawarpSlider(@"Speed", SGRKeyPleasuresSpeed, 0.1, 3.0, 0.1, 1.0, 100.0, @"%.1f×", pleasuresBackdrop, refreshPleasures),
+    ];
+
     NSArray<SGModRow *> *blur = @[
         opacitySlider(@"Blurred artwork opacity", SGRKeyPlayerBackdropOpacity, stillOrFill, refreshArtworkOpacity),
         opacitySlider(@"Fill artwork opacity", SGRKeyPlayerFillOpacity,
@@ -594,6 +616,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGSection(nil, @[animatedFallback, sources, lowData]),
         SGNotedSection(nil, fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                     @"background still. Animated and Visualiser use these where they show Fluid."),
+        SGNotedSection(@"Pleasures", pleasuresRows, @"Smooth runs at 120 frames a second on a ProMotion screen when highfpslib is "
+                    @"in the same build; it uses more battery and can warm the phone."),
         SGNotedSection(@"Kawarp", kawarpRows, @"Kawarp domain warping and Kawase blur parameters. Tap the album thumbnail in the player to toggle its visibility."),
         SGNotedSection(@"Background opacity", blur, @"Lower opacity makes each background layer more transparent. "
                     @"Canvas and lyrics sliders reduce blur strength directly; at 0% the blur is fully transparent."),

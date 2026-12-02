@@ -11,6 +11,10 @@
 #import <stdint.h>
 
 enum { SGRSpectrumBands = 24 };
+// The Pleasures background's view of the same analysis (PlayerPleasures.m): points spread evenly in frequency
+// from 0 Hz to 22 kHz (or the Nyquist frequency), each 0 ... 1 as Web Audio's getByteFrequencyData reads it:
+// magnitudes smoothed over time by 0.8, then -100 ... -30 dB onto 0 ... 1.
+enum { SGRSpectrumLinearPoints = 96 };
 // What a band reads with nothing in it, and the least SGRSpectrumRead hands out.
 #define SGRSpectrumFloor (-100.0f)
 
@@ -22,3 +26,5 @@ void SGRSpectrumFeed(const float *samples, uint32_t count, double sampleRate);
 // The last levels into `levels`, low band first; answers how many analyses there have been, so a caller can
 // tell when nothing new came (paused, or the tap never ran).
 uint64_t SGRSpectrumRead(float levels[SGRSpectrumBands]);
+// The same for the linear points; the same count of analyses.
+uint64_t SGRSpectrumReadLinear(float points[SGRSpectrumLinearPoints]);

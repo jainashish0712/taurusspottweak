@@ -72,6 +72,10 @@ static void needReader(BOOL need) {
     }
 }
 
+void SGRPlayerSpectrumNeeded(BOOL need) {
+    needReader(need);
+}
+
 static NSDictionary *noActions(void) {
     static NSDictionary *none;
     static dispatch_once_t once;

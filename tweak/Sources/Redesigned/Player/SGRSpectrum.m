@@ -19,9 +19,12 @@ static float sg_ring[kSize], sg_windowed[kSize], sg_real[kHalf], sg_imag[kHalf],
 static uint32_t sg_at, sg_sinceLast, sg_filled;
 static double sg_rate;
 static uint32_t sg_from[SGRSpectrumBands], sg_to[SGRSpectrumBands];   // bins, the end not included
+static uint32_t sg_linearBin[SGRSpectrumLinearPoints];
+static float sg_linearSmooth[SGRSpectrumLinearPoints];                // magnitudes, smoothed
 
 // Published.
 static _Atomic(float) sg_levels[SGRSpectrumBands];
+static _Atomic(float) sg_linear[SGRSpectrumLinearPoints];
 static _Atomic(uint64_t) sg_generation;
 
 void SGRSpectrumPrepare(void) {
@@ -46,6 +49,13 @@ static void setRate(double rate) {
         sg_from[band] = from;
         sg_to[band] = to > from ? to : from + 1;
     }
+    // The linear points sample bins as the Pleasures script did: bin (i / 95) * len, len reaching 22 kHz at most.
+    uint32_t len = (uint32_t)floor(kHalf * fmin(1.0, 22000.0 / (rate / 2)));
+    for (int i = 0; i < SGRSpectrumLinearPoints; i++) {
+        uint32_t bin = (uint32_t)((double)i / (SGRSpectrumLinearPoints - 1) * len);
+        sg_linearBin[i] = bin < kHalf ? bin : kHalf - 1;
+    }
+    memset(sg_linearSmooth, 0, sizeof sg_linearSmooth);
 }
 
 // The power over a band, summed, as a full scale sine's: a Hann window keeps 3/8 of a sine's power over its
@@ -67,6 +77,14 @@ static void analyse(void) {
         vDSP_sve(sg_power + sg_from[band], 1, &sum, sg_to[band] - sg_from[band]);
         float level = sum > 0 ? 10 * log10f(sum * scale) : SGRSpectrumFloor;
         atomic_store_explicit(&sg_levels[band], fmaxf(SGRSpectrumFloor, level), memory_order_relaxed);
+    }
+    // Web Audio's way: the magnitude smoothed (0.8 of the last), in dB, -100 ... -30 onto 0 ... 1. Its Blackman window
+    // and |X| / N put a full scale sine's bin at -13.6 dB where this Hann FFT puts it at -1.8 dB: 0.257 matches them.
+    for (int i = 0; i < SGRSpectrumLinearPoints; i++) {
+        float magnitude = 0.257f * sqrtf(sg_power[sg_linearBin[i]] * scale);
+        sg_linearSmooth[i] = 0.8f * sg_linearSmooth[i] + 0.2f * magnitude;
+        float db = sg_linearSmooth[i] > 0 ? 20 * log10f(sg_linearSmooth[i]) : -1000;
+        atomic_store_explicit(&sg_linear[i], fminf(1, fmaxf(0, (db + 100) / 70)), memory_order_relaxed);
     }
     atomic_fetch_add_explicit(&sg_generation, 1, memory_order_release);
 }
@@ -90,6 +108,12 @@ void SGRSpectrumFeed(const float *samples, uint32_t count, double sampleRate) {
             if (sg_filled >= kSize) analyse();
         }
     }
+}
+
+uint64_t SGRSpectrumReadLinear(float points[SGRSpectrumLinearPoints]) {
+    uint64_t generation = atomic_load_explicit(&sg_generation, memory_order_acquire);
+    for (int i = 0; i < SGRSpectrumLinearPoints; i++) points[i] = atomic_load_explicit(&sg_linear[i], memory_order_relaxed);
+    return generation;
 }
 
 uint64_t SGRSpectrumRead(float levels[SGRSpectrumBands]) {

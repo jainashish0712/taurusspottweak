@@ -3,7 +3,14 @@
 // Copyright (C) 2026 Raka-Saka
 //
 // SCNet Background Worker
-// Asynchronous chunk scheduler, lookahead queue, and crossfading for SCNet Core ML inference.
+// Sliding-window scheduler and crossfading for SCNet Core ML inference.
+//
+// The model always takes the fixed 11.0 s window. Every hopSize new frames it runs on the newest window and emits
+// the hopSize frames that end futureSize before the newest frame, so each emitted frame has at least futureSize of
+// context after it. Run k's window ends at absolute frame futureSize + k * hopSize and it emits
+// [(k - 1) * hopSize, k * hopSize). Its last futureSize frames crossfade into the next run's first ones.
+// Frames before the first pushed frame are zeros. SCNetEngine.mm plays everything kDelayFrames late, so a run has
+// kDelayFrames - hopSize - futureSize to finish.
 
 import Foundation
 
@@ -12,7 +19,9 @@ public typealias SCNetWriteCallback = @convention(c) (
     UnsafePointer<Float>?, // bass
     UnsafePointer<Float>?, // other
     UnsafePointer<Float>?, // vocals
-    Int32                  // numFrames
+    Int32,                 // numFrames
+    Int64,                 // startFrame: absolute input frame of the first one, counted from the last reset
+    Int64                  // generation the frames belong to (SCNetWorkerReset's)
 ) -> Void
 
 @available(iOS 18.0, macOS 27.0, *)
@@ -25,21 +34,25 @@ private final class SCNetWorkerSession: @unchecked Sendable {
     private var isModelReady = false
 
     private let queue = DispatchQueue(label: "com.spoti.pw.scnet.worker", qos: .userInitiated)
-    private var inputPcm: [Float] = []
     private let inputLock = NSLock()
 
     private var writeCallback: SCNetWriteCallback?
 
-    // Chunk size: 486,400 samples (~11.0s at 44.1kHz)
-    // Hop size: 352,800 samples (~8.0s) -> Overlap: 133,600 samples (~3.0s)
-    private let chunkSize = SCNetSpectralDSP.chunkSamples
-    private let hopSize = 352800
-    private var overlapSize: Int { chunkSize - hopSize }
+    private let windowSize = SCNetSpectralDSP.chunkSamples   // 486,400 frames (~11.0 s), fixed by the model
+    private let hopSize = 176_400                            // 4 s emitted per run
+    private let futureSize = 44_100                          // 1 s of context after them; also the crossfade
 
-    private var prevDrumsTail: [Float] = []
-    private var prevBassTail: [Float] = []
-    private var prevOtherTail: [Float] = []
-    private var prevVocalsTail: [Float] = []
+    // All below under inputLock.
+    private var history: [Float] = []   // interleaved stereo, absolute frames [historyStart, received)
+    private var historyStart = 0
+    private var received = 0
+    private var nextRun = 1
+    private var generation: Int64 = 0
+    private var busy = false            // one inference at a time
+    private var tailRun = 0             // the run whose future tail is in prevTails; 0 = none
+
+    // Worker only: the last run's frames after its emitted ones, per stem [drums, bass, other, vocals].
+    private var prevTails: [[Float]] = []
 
     func start(modelPath: String, callback: @escaping SCNetWriteCallback) {
         self.writeCallback = callback
@@ -54,7 +67,7 @@ private final class SCNetWorkerSession: @unchecked Sendable {
                 try await sep.warmUp()
                 self.separator = sep
                 self.isModelReady = true
-                self.scheduleNextChunk()
+                self.queue.async { self.runNext() }
             } catch {
                 NSLog("[spotifyglass] SCNet failed to initialize: %@", String(describing: error))
                 self.isModelReady = false
@@ -66,16 +79,18 @@ private final class SCNetWorkerSession: @unchecked Sendable {
         isRunning = false
         isModelReady = false
         separator = nil
-        reset()
+        reset(generation: generation)
     }
 
-    func reset() {
+    // Render thread (SCNetEngine.mm): no allocation or freeing here.
+    func reset(generation: Int64) {
         inputLock.lock()
-        inputPcm.removeAll(keepingCapacity: true)
-        prevDrumsTail.removeAll()
-        prevBassTail.removeAll()
-        prevOtherTail.removeAll()
-        prevVocalsTail.removeAll()
+        history.removeAll(keepingCapacity: true)
+        historyStart = 0
+        received = 0
+        nextRun = 1
+        tailRun = 0
+        self.generation = generation
         inputLock.unlock()
     }
 
@@ -86,111 +101,126 @@ private final class SCNetWorkerSession: @unchecked Sendable {
     func pushAudio(left: UnsafePointer<Float>, right: UnsafePointer<Float>, frames: Int) {
         guard isRunning else { return }
         inputLock.lock()
-        inputPcm.reserveCapacity(inputPcm.count + frames * 2)
-        for i in 0..<frames {
-            inputPcm.append(left[i])
-            inputPcm.append(right[i])
+        received += frames
+        if !isModelReady {
+            // Nothing can use it yet; keep only the position so memory does not grow while the model loads.
+            history.removeAll(keepingCapacity: true)
+            historyStart = received
+            inputLock.unlock()
+            return
         }
-        let available = inputPcm.count / 2
+        for i in 0..<frames {
+            history.append(left[i])
+            history.append(right[i])
+        }
+        let due = !busy && received >= futureSize + nextRun * hopSize
         inputLock.unlock()
 
-        if available >= chunkSize && isModelReady {
+        if due {
             queue.async { [weak self] in
-                self?.processPendingAudio()
+                self?.runNext()
             }
         }
     }
 
-    private func processPendingAudio() {
+    // Worker queue.
+    private func runNext() {
         guard isRunning, isModelReady, let separator = separator else { return }
 
-        var chunkToProcess: [Float] = []
         inputLock.lock()
-        if inputPcm.count >= chunkSize * 2 {
-            chunkToProcess = Array(inputPcm[0..<(chunkSize * 2)])
-            // Advance by hop size (preserving overlap)
-            inputPcm.removeFirst(hopSize * 2)
+        if busy {
+            inputLock.unlock()
+            return
+        }
+        // Frames before historyStart were never kept (model loading): start at the first run whose emitted
+        // frames are all real audio.
+        let firstUsable = (historyStart + hopSize - 1) / hopSize + 1
+        if nextRun < firstUsable {
+            nextRun = firstUsable
+            tailRun = 0
+        }
+        let end = futureSize + nextRun * hopSize
+        guard received >= end else {
+            inputLock.unlock()
+            return
+        }
+        let start = end - windowSize
+        let copyFrom = max(start, historyStart)
+        var chunk = [Float](repeating: 0, count: windowSize * 2)
+        chunk.replaceSubrange((copyFrom - start) * 2..<windowSize * 2,
+                              with: history[(copyFrom - historyStart) * 2..<(end - historyStart) * 2])
+        let run = nextRun
+        let runGeneration = generation
+        let crossfade = tailRun != 0 && tailRun == run - 1
+        busy = true
+        // Keep only what the next window needs.
+        let keepFrom = max(historyStart, end + hopSize - windowSize)
+        if keepFrom > historyStart {
+            history.removeFirst((keepFrom - historyStart) * 2)
+            historyStart = keepFrom
         }
         inputLock.unlock()
-
-        guard chunkToProcess.count == chunkSize * 2 else { return }
 
         Task.detached(priority: .userInitiated) { [weak self] in
             guard let self = self else { return }
+            let began = Date()
             do {
-                let stems = try await separator.separate(stereoPcm: chunkToProcess)
-                self.emitStemsWithCrossfade(stems: stems)
-                self.processPendingAudio() // check if more audio queued
+                let stems = try await separator.separate(stereoPcm: chunk)
+                NSLog("[spotifyglass] SCNet run %ld took %.2f s (limit %.2f s)", run, Date().timeIntervalSince(began),
+                      Double(self.hopSize) / 44100.0)
+                self.emit(stems: stems, run: run, end: end, generation: runGeneration, crossfade: crossfade)
             } catch {
                 NSLog("[spotifyglass] SCNet inference error: %@", String(describing: error))
             }
+            self.inputLock.lock()
+            if runGeneration == self.generation && self.nextRun == run { self.nextRun = run + 1 }
+            self.busy = false
+            self.inputLock.unlock()
+            self.queue.async { self.runNext() } // more audio may be waiting
         }
     }
 
-    private func emitStemsWithCrossfade(stems: SCNetSeparatedStems) {
+    private func emit(stems: SCNetSeparatedStems, run: Int, end: Int, generation runGeneration: Int64, crossfade: Bool) {
         guard let callback = writeCallback else { return }
 
-        let overlap = self.overlapSize
-        let hop = self.hopSize
+        let hop = hopSize, future = futureSize
+        let regionStart = windowSize - future - hop   // window index of the first emitted frame
+        let tailStart = windowSize - future
+        let sources = [stems.drums, stems.bass, stems.other, stems.vocals]
+        assert(sources.allSatisfy { $0.count >= windowSize * 2 }, "SCNet decode must return the whole window")
 
-        // We emit 'hop' frames to the output callback
-        var outDrums = [Float](repeating: 0, count: hop * 2)
-        var outBass = [Float](repeating: 0, count: hop * 2)
-        var outOther = [Float](repeating: 0, count: hop * 2)
-        var outVocals = [Float](repeating: 0, count: hop * 2)
-
-        let hasPrev = prevDrumsTail.count == overlap * 2
-
-        for i in 0..<hop {
-            if i < overlap && hasPrev {
-                let weight = Float(i) / Float(overlap)
-                let inv = 1.0 - weight
-                for ch in 0..<2 {
-                    let idx = i * 2 + ch
-                    outDrums[idx] = prevDrumsTail[idx] * inv + stems.drums[idx] * weight
-                    outBass[idx] = prevBassTail[idx] * inv + stems.bass[idx] * weight
-                    outOther[idx] = prevOtherTail[idx] * inv + stems.other[idx] * weight
-                    outVocals[idx] = prevVocalsTail[idx] * inv + stems.vocals[idx] * weight
-                }
-            } else {
-                for ch in 0..<2 {
-                    let idx = i * 2 + ch
-                    outDrums[idx] = stems.drums[idx]
-                    outBass[idx] = stems.bass[idx]
-                    outOther[idx] = stems.other[idx]
-                    outVocals[idx] = stems.vocals[idx]
-                }
-            }
-        }
-
-        // Save new tail for next chunk's overlap
-        let tailStart = hop * 2
-        let tailEnd = (hop + overlap) * 2
-        prevDrumsTail = Array(stems.drums[tailStart..<tailEnd])
-        prevBassTail = Array(stems.bass[tailStart..<tailEnd])
-        prevOtherTail = Array(stems.other[tailStart..<tailEnd])
-        prevVocalsTail = Array(stems.vocals[tailStart..<tailEnd])
-
-        // Deliver separated stems to C callback
-        outDrums.withUnsafeBufferPointer { dPtr in
-            outBass.withUnsafeBufferPointer { bPtr in
-                outOther.withUnsafeBufferPointer { oPtr in
-                    outVocals.withUnsafeBufferPointer { vPtr in
-                        callback(dPtr.baseAddress, bPtr.baseAddress, oPtr.baseAddress, vPtr.baseAddress, Int32(hop))
+        var outs = [[Float]](repeating: [], count: 4)
+        for s in 0..<4 {
+            var out = Array(sources[s][regionStart * 2..<(regionStart + hop) * 2])
+            if crossfade && prevTails.count == 4 {
+                // The previous run's tail covers the same absolute frames as our first `future` ones.
+                for i in 0..<future {
+                    let weight = Float(i) / Float(future)
+                    for ch in 0..<2 {
+                        let idx = i * 2 + ch
+                        out[idx] = prevTails[s][idx] * (1 - weight) + out[idx] * weight
                     }
                 }
             }
+            outs[s] = out
         }
-    }
+        prevTails = sources.map { Array($0[tailStart * 2..<windowSize * 2]) }
 
-    private func scheduleNextChunk() {
         inputLock.lock()
-        let available = inputPcm.count / 2
+        let current = runGeneration == generation
+        if current { tailRun = run }
         inputLock.unlock()
+        guard current else { return }
 
-        if available >= chunkSize {
-            queue.async { [weak self] in
-                self?.processPendingAudio()
+        let startFrame = Int64(end - future - hop)
+        outs[0].withUnsafeBufferPointer { dPtr in
+            outs[1].withUnsafeBufferPointer { bPtr in
+                outs[2].withUnsafeBufferPointer { oPtr in
+                    outs[3].withUnsafeBufferPointer { vPtr in
+                        callback(dPtr.baseAddress, bPtr.baseAddress, oPtr.baseAddress, vPtr.baseAddress,
+                                 Int32(hop), startFrame, runGeneration)
+                    }
+                }
             }
         }
     }
@@ -213,9 +243,9 @@ public func scnetWorkerStop() {
 }
 
 @_cdecl("SCNetWorkerReset")
-public func scnetWorkerReset() {
+public func scnetWorkerReset(_ generation: Int64) {
     if #available(iOS 18.0, macOS 27.0, *) {
-        SCNetWorkerSession.shared.reset()
+        SCNetWorkerSession.shared.reset(generation: generation)
     }
 }
 

@@ -1,11 +1,6 @@
-#pragma once
 #import <stdbool.h>
 #import <stddef.h>
 #import <stdint.h>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // y = b0 x + b1 x1 + b2 x2 - a1 y1 - a2 y2, run as transposed direct form II in double.
 typedef struct {
@@ -70,7 +65,3 @@ double SGDSPGraphicEqAt(const SGDSPGraphicCurve *curve, double frequency);
 float *SGDSPDesignGraphicEq(const SGDSPGraphicCurve *curve, double rate, int *taps);
 
 bool SGDSPMinimumPhase(const double *magnitude, int log2n, float *impulse, int taps);
-
-#ifdef __cplusplus
-}
-#endif

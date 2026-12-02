@@ -14,6 +14,7 @@ typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
     SGRPlayerBackgroundVisualiser,
     SGRPlayerBackgroundFill,
     SGRPlayerBackgroundKawarp,
+    SGRPlayerBackgroundPleasures,   // PlayerPleasures.m
 };
 SGRPlayerBackgroundKind SGRPlayerBackground(void);
 SGRPlayerBackgroundKind SGRPlayerAnimatedFallback(void);
@@ -40,6 +41,11 @@ NSArray<NSString *> *SGRPlayerBackgroundNames(void);
 #define SGRKeyKawarpScale @"spotifyglass.redesign.kawarp.scale"
 #define SGRKeyKawarpAudioReactive @"spotifyglass.redesign.kawarp.audioReactive"
 #define SGRKeyKawarpCoverHidden @"spotifyglass.redesign.kawarp.coverHidden"
+// The Pleasures background (PlayerPleasures.m): 120 frames a second instead of 60 (with highfpslib in the build),
+// and its glow and speed in percent.
+#define SGRKeyPleasuresSmooth @"spotifyglass.redesign.pleasures.smooth"
+#define SGRKeyPleasuresGlow @"spotifyglass.redesign.pleasures.glow"
+#define SGRKeyPleasuresSpeed @"spotifyglass.redesign.pleasures.speed"
 extern NSNotificationName const SGRPlayerBlurOpacityDidChangeNotification;
 void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackgroundKind kind);
 
@@ -121,6 +127,12 @@ UIView *SGRPlayerVisualiserPreview(void);
 BOOL SGRPlayerKawarpShowing(void);
 void SGRPlayerKawarpUpdate(void);
 UIView *SGRPlayerKawarpPreview(void);
+
+BOOL SGRPlayerPleasuresShowing(void);
+void SGRPlayerPleasuresUpdate(void);
+UIView *SGRPlayerPleasuresPreview(void);
+// The spectrum's reader on Spotify's output, counted: on while any background that reads it moves (PlayerVisualiser.m).
+void SGRPlayerSpectrumNeeded(BOOL need);
 
 void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind);
 

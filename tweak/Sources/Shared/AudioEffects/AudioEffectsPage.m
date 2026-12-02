@@ -133,26 +133,6 @@ static NSArray<SGDSPEffect *> *effects(void) {
             slider(@"Limiter threshold", SGKeyDSPLimiterThreshold, @" dB"),
             slider(@"Limiter release", SGKeyDSPLimiterRelease, @" ms"),
         ]),
-        effect(SGKeyDSPCompander, @"Multiband compander", @"Evens out or livens up the dynamics", @"rectangle.compress.vertical", @[
-            row(SGDSPRowCurve, nil, SGKeyDSPCompanderGains),
-            slider(@"Release", SGKeyDSPCompanderTime, @" s"),
-        ]),
-        effect(SGKeyDSPBass, @"Bass boost", @"Lifts the low end", @"hifispeaker", @[
-            slider(@"Maximum gain", SGKeyDSPBassGain, @" dB"),
-        ]),
-        effect(SGKeyDSPEqualizer, @"Equalizer", @"15 bands, with presets", @"slider.vertical.3", @[
-            row(SGDSPRowCurve, nil, SGKeyDSPEqualizerGains),
-        ]),
-        effect(SGKeyDSPGraphicEq, @"Graphic EQ", @"Any curve, like AutoEq's corrections", @"chart.xyaxis.line", @[
-            pageRow(@"Response", ^NSString *{ return graphicEqSummary(); }, ^UIViewController *{ return SGDSPGraphicEqPage(); }),
-        ]),
-        effect(SGKeyDSPConvolver, @"Convolver", @"Recorded rooms and speakers", @"waveform.path", @[
-            fileRow(@"Impulse response", SGDSPFileImpulseResponse),
-            choice(@"Optimization", SGKeyDSPConvolverMode, SGDSPConvolverModeNames()),
-        ]),
-        effect(SGKeyDSPDDC, @"ViPER DDC", @"Headphone correction files", @"headphones", @[
-            fileRow(@"DDC file", SGDSPFileDDC),
-        ]),
         effect(SGKeyDSPLiveprog, @"Liveprog", @"Effects written as EEL scripts", @"chevron.left.forwardslash.chevron.right", liveprogRows()),
         effect(SGKeyDSPReverb, @"Reverb", @"Acoustic space modelling", @"building.columns", @[
             // Parked with the knob panel (SGDSPReverbPanel.m):
@@ -174,6 +154,26 @@ static NSArray<SGDSPEffect *> *effects(void) {
             choice(@"Freeze", SGKeyDSPReverbFreeze, SGDSPOffOnNames()),
             slider(@"Mix", SGKeyDSPReverbAmount, @"%"),
             choice(@"Lock Mix", SGKeyDSPReverbMixLock, SGDSPOffOnNames()),
+        ]),
+        effect(SGKeyDSPConvolver, @"Convolver", @"Recorded rooms and speakers", @"waveform.path", @[
+            fileRow(@"Impulse response", SGDSPFileImpulseResponse),
+            choice(@"Optimization", SGKeyDSPConvolverMode, SGDSPConvolverModeNames()),
+        ]),
+        effect(SGKeyDSPEqualizer, @"Equalizer", @"15 bands, with presets", @"slider.vertical.3", @[
+            row(SGDSPRowCurve, nil, SGKeyDSPEqualizerGains),
+        ]),
+        effect(SGKeyDSPCompander, @"Multiband compander", @"Evens out or livens up the dynamics", @"rectangle.compress.vertical", @[
+            row(SGDSPRowCurve, nil, SGKeyDSPCompanderGains),
+            slider(@"Release", SGKeyDSPCompanderTime, @" s"),
+        ]),
+        effect(SGKeyDSPBass, @"Bass boost", @"Lifts the low end", @"hifispeaker", @[
+            slider(@"Maximum gain", SGKeyDSPBassGain, @" dB"),
+        ]),
+        effect(SGKeyDSPGraphicEq, @"Graphic EQ", @"Any curve, like AutoEq's corrections", @"chart.xyaxis.line", @[
+            pageRow(@"Response", ^NSString *{ return graphicEqSummary(); }, ^UIViewController *{ return SGDSPGraphicEqPage(); }),
+        ]),
+        effect(SGKeyDSPDDC, @"ViPER DDC", @"Headphone correction files", @"headphones", @[
+            fileRow(@"DDC file", SGDSPFileDDC),
         ]),
         effect(SGKeyDSPStereoWide, @"Stereo widening", @"A wider or narrower stereo image", @"arrow.left.and.right", @[
             width,

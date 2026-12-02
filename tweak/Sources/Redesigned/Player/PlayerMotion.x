@@ -679,6 +679,7 @@ static void clear(BOOL animated) {
     updateCoverVisibility(animated);
     SGRPlayerVisualiserUpdate();
     SGRPlayerKawarpUpdate();
+    SGRPlayerPleasuresUpdate();
     if (animated) [old disappear:^{ [old removeFromSuperview]; }];
     else [old removeFromSuperview];
 }
@@ -703,6 +704,7 @@ static void show(NSString *track, NSURL *file) {
         sg_motionPoster = poster;
         SGRPlayerVisualiserUpdate();
         SGRPlayerKawarpUpdate();
+        SGRPlayerPleasuresUpdate();
         layOut();
         holdField();
         BOOL blurLyrics = SGRPlayerLyricsOpen() && lyricsBlurEnabledForTrack(track);
@@ -764,7 +766,7 @@ static void restartAnimatedArtwork(void) {
 }
 
 void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind) {
-    if (kind < SGRPlayerBackgroundStill || kind > SGRPlayerBackgroundKawarp) {
+    if (kind < SGRPlayerBackgroundStill || kind > SGRPlayerBackgroundPleasures) {
         SGLog(@"redesign player: ignored invalid background style %ld", (long)kind);
         return;
     }
@@ -778,6 +780,7 @@ void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind) {
     if (current == SGRPlayerBackgroundAnimated || kind == SGRPlayerBackgroundAnimated) restartAnimatedArtwork();
     SGRPlayerVisualiserUpdate();
     SGRPlayerKawarpUpdate();
+    SGRPlayerPleasuresUpdate();
     SGRPlayerHoldField();
     updateCoverVisibility(YES);
     SGLog(@"redesign player: background switched to %@ from the menu", SGRPlayerBackgroundNames()[(NSUInteger)kind]);

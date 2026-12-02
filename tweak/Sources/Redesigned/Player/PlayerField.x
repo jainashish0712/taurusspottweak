@@ -46,7 +46,7 @@ SGRArtworkField *SGRPlayerField(void) {
 SGRPlayerBackgroundKind SGRPlayerBackground(void) {
     // Kawarp until one is chosen; Still for whoever turned the old Moving background switch off.
     NSInteger kind = SGInt(SGRKeyPlayerBackground, SGEnabled(SGRKeyPlayerMotion) ? SGRPlayerBackgroundKawarp : SGRPlayerBackgroundStill);
-    return kind >= SGRPlayerBackgroundStill && kind <= SGRPlayerBackgroundKawarp ? kind : SGRPlayerBackgroundKawarp;
+    return kind >= SGRPlayerBackgroundStill && kind <= SGRPlayerBackgroundPleasures ? kind : SGRPlayerBackgroundKawarp;
 }
 
 SGRPlayerBackgroundKind SGRPlayerAnimatedFallback(void) {
@@ -57,9 +57,11 @@ SGRPlayerBackgroundKind SGRPlayerAnimatedFallback(void) {
         SGRPlayerBackgroundVisualiser,
         SGRPlayerBackgroundFill,
         SGRPlayerBackgroundKawarp,
+        SGRPlayerBackgroundPleasures,
     };
-    NSInteger index = SGInt(SGRKeyPlayerAnimatedFallback, (NSInteger)(sizeof choices / sizeof *choices) - 1);
-    if (index < 0 || index >= (NSInteger)(sizeof choices / sizeof *choices)) index = (NSInteger)(sizeof choices / sizeof *choices) - 1;
+    const NSInteger kawarp = 5;   // the default, where it was before Pleasures joined the end of the list
+    NSInteger index = SGInt(SGRKeyPlayerAnimatedFallback, kawarp);
+    if (index < 0 || index >= (NSInteger)(sizeof choices / sizeof *choices)) index = kawarp;
     return choices[index];
 }
 
@@ -69,7 +71,7 @@ SGRPlayerBackgroundKind SGRPlayerBaseBackground(void) {
 }
 
 NSArray<NSString *> *SGRPlayerBackgroundNames(void) {
-    return @[@"Still", @"Colors", @"Fluid", @"Animated", @"Visualiser", @"Fill", @"Kawarp"];
+    return @[@"Still", @"Colors", @"Fluid", @"Animated", @"Visualiser", @"Fill", @"Kawarp", @"Pleasures"];
 }
 
 void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackgroundKind kind) {
@@ -89,7 +91,8 @@ void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackground
 // the field: an animated artwork's clip, which covers it (PlayerMotion.x), or the Visualizer's hills, which are
 // the one thing moving.
 static BOOL fieldHeld(void) {
-    return SGPlayerState().isPaused || SGRPlayerMotionShowing() || SGRPlayerVisualiserShowing() || SGRPlayerKawarpShowing();
+    return SGPlayerState().isPaused || SGRPlayerMotionShowing() || SGRPlayerVisualiserShowing() || SGRPlayerKawarpShowing()
+        || SGRPlayerPleasuresShowing();
 }
 
 void SGRPlayerHoldField(void) {
@@ -166,6 +169,7 @@ static SGRArtworkField *fieldIn(UIView *plane) {
     SGRPlayerMotionFieldLaidOut();
     SGRPlayerVisualiserUpdate();
     SGRPlayerKawarpUpdate();
+    SGRPlayerPleasuresUpdate();
 }
 
 - (void)backgroundViewModel:(id)model didChangeColor:(id)color playerState:(id)state {

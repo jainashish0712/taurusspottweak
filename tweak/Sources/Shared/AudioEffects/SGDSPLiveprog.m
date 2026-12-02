@@ -168,12 +168,30 @@ static EEL_F NSEEL_CGEN_CALL eel_breakpoint(void *caller_this, INT_PTR np, EEL_F
     return 0;
 }
 
+// Maths JamesDSP's EEL2 has built in and WDL's does not, each the C function of the same name.
+#define MATH1(name) \
+    static EEL_F NSEEL_CGEN_CALL eel_##name(void *caller_this, INT_PTR np, EEL_F **parms) { return name(*parms[0]); }
+MATH1(sinh) MATH1(cosh) MATH1(tanh) MATH1(asinh) MATH1(acosh) MATH1(atanh) MATH1(round)
+#undef MATH1
+
+static EEL_F NSEEL_CGEN_CALL eel_hypot(void *caller_this, INT_PTR np, EEL_F **parms) {
+    return hypot(*parms[0], *parms[1]);
+}
+
 static void start(void) {
     nseel_gmem_calloc = gmemCalloc;
     NSEEL_init();
     NSEEL_addfunc_varparm_ex("importFLTFromStr", 2, 1, NSEEL_PProc_THIS, eel_importFLTFromStr, NULL);
     NSEEL_addfunc_varparm_ex("printf", 1, 0, NSEEL_PProc_THIS, eel_printf, NULL);
     NSEEL_addfunc_varparm_ex("breakpoint", 0, 1, NSEEL_PProc_THIS, eel_breakpoint, NULL);
+    NSEEL_addfunc_varparm_ex("sinh", 1, 1, NSEEL_PProc_THIS, eel_sinh, NULL);
+    NSEEL_addfunc_varparm_ex("cosh", 1, 1, NSEEL_PProc_THIS, eel_cosh, NULL);
+    NSEEL_addfunc_varparm_ex("tanh", 1, 1, NSEEL_PProc_THIS, eel_tanh, NULL);
+    NSEEL_addfunc_varparm_ex("asinh", 1, 1, NSEEL_PProc_THIS, eel_asinh, NULL);
+    NSEEL_addfunc_varparm_ex("acosh", 1, 1, NSEEL_PProc_THIS, eel_acosh, NULL);
+    NSEEL_addfunc_varparm_ex("atanh", 1, 1, NSEEL_PProc_THIS, eel_atanh, NULL);
+    NSEEL_addfunc_varparm_ex("round", 1, 1, NSEEL_PProc_THIS, eel_round, NULL);
+    NSEEL_addfunc_varparm_ex("hypot", 2, 1, NSEEL_PProc_THIS, eel_hypot, NULL);
 }
 
 static bool hasCode(const char *p, const char *end) {
@@ -360,6 +378,7 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, const char *scr
     int lines[SectionCount] = {0};
     int current = -1, number = 0;
     const char *preCodeStart = NULL, *preCodeEnd = NULL;
+    bool sectionSeen = false, inComment = false;
 
     for (const char *line = script; *line;) {
         const char *end = strchr(line, '\n');
@@ -367,7 +386,34 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, const char *scr
         number++;
         const char *text = line;
         while (text < end && (*text == ' ' || *text == '\t')) text++;
+        // Before the first section, a /* */ comment can span lines (a licence header): its inside is not code.
+        // A line starting with @ is still a section marker, so a comment left open cannot hide the sections.
+        if (!sectionSeen) {
+            if (inComment && *text == '@') inComment = false;
+            if (inComment) {
+                const char *close = text;
+                while (close + 1 < end && !(close[0] == '*' && close[1] == '/')) close++;
+                if (close + 1 >= end) {
+                    line = *end ? end + 1 : end;
+                    continue;
+                }
+                inComment = false;
+                text = close + 2;
+                while (text < end && (*text == ' ' || *text == '\t')) text++;
+            }
+            for (const char *c = text; c + 1 < end && !(c[0] == '/' && c[1] == '/'); c++) {
+                if (c[0] != '/' || c[1] != '*') continue;
+                const char *close = c + 2;
+                while (close + 1 < end && !(close[0] == '*' && close[1] == '/')) close++;
+                if (close + 1 >= end) {
+                    inComment = true;
+                    break;
+                }
+                c = close + 1;
+            }
+        }
         if (*text == '@') {
+            sectionSeen = true;
             if (current >= 0) ends[current] = line;
             else if (preCodeStart) preCodeEnd = line;
             current = -1;
@@ -380,7 +426,7 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, const char *scr
                 lines[current] = number;
             }
         } else if (current < 0 && !preCodeStart && hasCode(text, end) && !isSliderOrHeader(text, end)) {
-            preCodeStart = line;
+            preCodeStart = text; // not line: it may start inside a comment that ended earlier on it
         }
         line = *end ? end + 1 : end;
     }
