@@ -41,7 +41,12 @@ NSArray<NSString *> *SGRPlayerBackgroundNames(void);
 #define SGRKeyKawarpScale @"spotifyglass.redesign.kawarp.scale"
 #define SGRKeyKawarpAudioReactive @"spotifyglass.redesign.kawarp.audioReactive"
 #define SGRKeyKawarpCoverHidden @"spotifyglass.redesign.kawarp.coverHidden"
-// The Pleasures background (PlayerPleasures.m): 120 frames a second instead of 60 (with highfpslib in the build),
+// Kawarp's frame rate, an index into SGRKawarpFrameRates(): 30, 60 or 120 (120 needs highfpslib in the build), 120
+// unset. The warp moves faster the higher it is, 60 being the Speed slider's own pace.
+#define SGRKeyKawarpFrameRate @"spotifyglass.redesign.kawarp.frameRate"
+NSArray<NSString *> *SGRKawarpFrameRates(void);
+// The Pleasures background (PlayerPleasures.m): 120 frames a second instead of 60 (with highfpslib in the build;
+// on until switched off),
 // and its glow and speed in percent.
 #define SGRKeyPleasuresSmooth @"spotifyglass.redesign.pleasures.smooth"
 #define SGRKeyPleasuresGlow @"spotifyglass.redesign.pleasures.glow"
@@ -127,6 +132,8 @@ UIView *SGRPlayerVisualiserPreview(void);
 BOOL SGRPlayerKawarpShowing(void);
 void SGRPlayerKawarpUpdate(void);
 UIView *SGRPlayerKawarpPreview(void);
+// A finger down on the player at `point` in `view`: Kawarp rings out from it and kicks like a beat.
+void SGRPlayerKawarpTap(UIView *view, CGPoint point);
 
 BOOL SGRPlayerPleasuresShowing(void);
 void SGRPlayerPleasuresUpdate(void);

@@ -13,9 +13,7 @@
 #include <cstring>
 #include <new>
 
-extern "C" {
 #import "SGDSPEffects.h"
-}
 
 using namespace geode;
 

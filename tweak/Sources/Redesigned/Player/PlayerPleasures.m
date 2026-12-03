@@ -13,7 +13,7 @@
 // 60), and slide between pushes, so 60 and 120 frames a second move at the same speed and 120 looks like 120.
 //
 // It moves while it is in a window, Spotify is in front, the player is not opening or closing, Low Power Mode is off
-// and the song plays: 60 frames a second, 120 with Smooth on (which needs highfpslib in the same build to get past
+// and the song plays: 120 frames a second with Smooth on (the default; it needs highfpslib in the same build to get past
 // iOS's 60 Hz cap for apps), 30 under the lyrics, 15 with Reduce Motion.
 //
 // Threading: main thread only. Frames in flight are bounded by a semaphore; a frame the GPU is still behind on is
@@ -300,7 +300,9 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
 - (void)layoutSubviews {
     [super layoutSubviews];
     _lyricsBlur.frame = self.bounds;
-    CGSize native = CGSizeMake(self.bounds.size.width * self.contentScaleFactor, self.bounds.size.height * self.contentScaleFactor);
+    // The screen's scale, not contentScaleFactor: a view with no drawRect: (a Metal layer's) is left at 1 by UIKit.
+    CGFloat display = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : UIScreen.mainScreen.scale;
+    CGSize native = CGSizeMake(self.bounds.size.width * display, self.bounds.size.height * display);
     if (native.width > 0 && native.height > 0 && !CGSizeEqualToSize(_metalLayer.drawableSize, native)) _metalLayer.drawableSize = native;
     [self makeTexturesForSize:native];
 }
@@ -376,6 +378,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    [self setNeedsLayout];   // the screen's scale is known from here
     [self updateMotion];
 }
 
@@ -406,7 +409,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
             [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
             _lastFrameTime = 0;
         }
-        float most = SGRReduceMotion() ? 15 : _lyricsRequested ? 30 : SGFlag(SGRKeyPleasuresSmooth, NO) ? 120 : 60;
+        float most = SGRReduceMotion() ? 15 : _lyricsRequested ? 30 : SGEnabled(SGRKeyPleasuresSmooth) ? 120 : 60;
         _link.preferredFrameRateRange = CAFrameRateRangeMake(most / 2, most, most);
     } else if (_link) {
         [_link invalidate];

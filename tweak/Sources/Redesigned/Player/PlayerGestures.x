@@ -6,6 +6,21 @@
 #import "SGStemsViewController.h"
 #import "Shared/AudioEffects/AudioEffectsPage.h"
 #import <objc/runtime.h>
+#import <UIKit/UIGestureRecognizerSubclass.h>
+
+// Watches fingers come down on the player and never recognises, so every gesture under it carries on as before.
+@interface SGRTouchWatcher : UIGestureRecognizer
+@property (nonatomic, copy) void (^touched)(UIView *view, CGPoint point);
+@end
+
+@implementation SGRTouchWatcher
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    for (UITouch *touch in touches) {
+        if (self.touched && self.view) self.touched(self.view, [touch locationInView:self.view]);
+    }
+    self.state = UIGestureRecognizerStateFailed;
+}
+@end
 
 
 @interface SGRStemsEdgeGestureDelegate : NSObject <UIGestureRecognizerDelegate>
@@ -47,6 +62,7 @@
 
 static char kSGRStemsEdgeGestureKey;
 static char kSGRAudioEffectsEdgeGestureKey;
+static char kSGRKawarpTapKey;
 
 %hook _TtC19NowPlaying_ViewImpl24NowPlayingViewController
 - (void)viewDidLayoutSubviews {
@@ -72,6 +88,18 @@ static char kSGRAudioEffectsEdgeGestureKey;
         leftEdgePan.cancelsTouchesInView = NO;
         [host addGestureRecognizer:leftEdgePan];
         objc_setAssociatedObject(host, &kSGRAudioEffectsEdgeGestureKey, leftEdgePan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    if (!objc_getAssociatedObject(host, &kSGRKawarpTapKey)) {
+        // A finger down anywhere but on a control rings Kawarp out from it (PlayerVisualiser.m); it does nothing else.
+        SGRTouchWatcher *watcher = [SGRTouchWatcher new];
+        watcher.touched = ^(UIView *view, CGPoint point) { SGRPlayerKawarpTap(view, point); };
+        watcher.delegate = [SGRStemsEdgeGestureDelegate sharedDelegate];
+        watcher.cancelsTouchesInView = NO;
+        watcher.delaysTouchesBegan = NO;
+        watcher.delaysTouchesEnded = NO;
+        [host addGestureRecognizer:watcher];
+        objc_setAssociatedObject(host, &kSGRKawarpTapKey, watcher, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 

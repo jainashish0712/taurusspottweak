@@ -91,10 +91,12 @@ static CGFloat progressThickness(void) {
     self.clipsToBounds = YES;
     _track = [UIView new];
     _track.backgroundColor = [UIColor colorWithWhite:1 alpha:0.24];
+    _track.clipsToBounds = YES;   // the played part shows through the line's capsule: round where it starts, cut
+    _track.layer.cornerCurve = kCACornerCurveContinuous;   // straight where it ends, as the player's seek bar is
     _fill = [UIView new];
     _fill.backgroundColor = UIColor.whiteColor;
     [self addSubview:_track];
-    [self addSubview:_fill];
+    [_track addSubview:_fill];
     return self;
 }
 
@@ -107,13 +109,19 @@ static CGFloat progressThickness(void) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat horizontalInset = 8;
+    // This view is clipped to the card's rounded corners, and the line runs kLineAbove over the bottom edge, where
+    // a 24 pt corner still curves in about 12 pt: at a plain 8 pt in, both ends were cut off on the slant. Each end
+    // starts kLineClear inside where the corner's curve meets the line's lower edge.
+    static const CGFloat kLineAbove = 3, kLineInset = 8, kLineClear = 4;
+    CGFloat corner = MIN(self.layer.cornerRadius, self.bounds.size.height / 2);
+    CGFloat rise = corner - kLineAbove;
+    CGFloat curveIn = rise > 0 ? corner - sqrt(corner * corner - rise * rise) : 0;
+    CGFloat horizontalInset = MAX(kLineInset, curveIn + kLineClear);
     CGFloat width = MAX(0, self.bounds.size.width - horizontalInset * 2);
-    CGFloat fillY = self.bounds.size.height - 3 - _thickness / 2;
-    _track.frame = CGRectMake(horizontalInset, fillY, width, _thickness);
-    _fill.frame = CGRectMake(horizontalInset, fillY, width * _progress, _thickness);
+    CGFloat lineY = self.bounds.size.height - kLineAbove - _thickness;
+    _track.frame = CGRectMake(horizontalInset, lineY, width, _thickness);
+    _fill.frame = CGRectMake(0, 0, width * _progress, _thickness);
     _track.layer.cornerRadius = _thickness / 2;
-    _fill.layer.cornerRadius = _thickness / 2;
 }
 @end
 

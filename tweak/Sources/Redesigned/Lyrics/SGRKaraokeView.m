@@ -14,6 +14,7 @@
 #import "LyricsLook.h"
 #import "MeaningSheet.h"
 #import "SGRSingControl.h"
+#import "SGRKineticView.h"
 #import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/Player/PlayerEvents.h"
@@ -27,7 +28,7 @@ static const CGFloat kDimAlpha = 0.3;
 // The animation chosen on the Lyrics page (SGRLyricsAnimation), read for every view when the look changes.
 static CGFloat sgFillEdge = 22, sgLift = 2.5, sgDimScale = 0.97, sgMove = 0.7, sgDamping = 0.86, sgStagger = 0.04;
 static NSTimeInterval sgWholeFade = 0.35;
-static BOOL sgLetters, sgBounce;
+static BOOL sgLetters, sgBounce, sgKinetic;
 static CGFloat sgLetterLift = 5, sgGlow = 8, sgSpread = 0.5, sgWaveGain = 1, sgGlowGain = 1;
 static double sgFloatMinMs = 700;
 static const CGFloat kAnchor = 0.28;   // where the sung line rests, as a share of the height
@@ -1177,6 +1178,7 @@ typedef struct {
     CFTimeInterval _bandSince, _bandFor;
     BOOL _keepsSing, _extrasHidden, _extrasEnabled;
     void (^_browsingBegan)(void);
+    SGRKineticView *_kinetic;   // the Kinetic animation's column, there while it shows instead of the lines
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -1252,6 +1254,7 @@ typedef struct {
     sgDamping = motion.damping;
     sgStagger = motion.stagger;
     sgWholeFade = motion.fade;
+    sgKinetic = motion.kinetic;
     if (!_compact) {
         _fontSize = look.size;
         _lineGap = look.spacing;
@@ -1275,6 +1278,7 @@ typedef struct {
 
 - (void)tapped:(UITapGestureRecognizer *)tap {
     if (self.takesTap && !self.takesTap()) return;
+    if (_kinetic) return;   // the lines it would seek to are hidden behind the column
     if (_extras && !_extras.hidden && CGRectContainsPoint(_extras.frame, [tap locationInView:self])) return;
     CGPoint point = [tap locationInView:_scroll];
     for (SGRKaraokeLineView *view in _shown.allValues) {
@@ -1294,7 +1298,7 @@ typedef struct {
 }
 
 - (void)held:(UILongPressGestureRecognizer *)hold {
-    if (hold.state != UIGestureRecognizerStateBegan || !_meanings.count) return;
+    if (hold.state != UIGestureRecognizerStateBegan || !_meanings.count || _kinetic) return;
     CGPoint point = [hold locationInView:_scroll];
     for (SGRKaraokeLineView *view in _shown.allValues) {
         if (!CGRectContainsPoint(CGRectInset(view.frame, -_margin, -_lineGap / 2), point)) continue;
@@ -2053,11 +2057,13 @@ static BOOL lyricsAreForeign(NSArray<SGKaraokeLine *> *lines, NSString *language
     if (!_tops) return;
     [self alignFade];
     if (_plain) {
+        [self showKinetic:0];      // lyrics with no timing are the lines' own, whatever the animation
         [self showLinesInSight];   // it moves only when scrolled by hand
         return;
     }
 
     double now = [self clockMs];
+    if ([self showKinetic:now]) return;
     NSInteger sung[kMostSung], focus, openBreak;
     NSUInteger count = [self sungAt:now into:sung focus:&focus openBreak:&openBreak];
     if (focus != _focus || openBreak != _openBreak || count != _sungCount || memcmp(sung, _sung, count * sizeof(NSInteger))) {
@@ -2119,6 +2125,32 @@ static BOOL lyricsAreForeign(NSArray<SGKaraokeLine *> *lines, NSString *language
     }
     *focus = breakLine >= 0 ? breakLine : found ? sung[0] : last;
     return found;
+}
+
+// The Kinetic animation: its column over the room, the lines' own views hidden under it, for timed lyrics outside
+// the compact preview. Switching away hands the page back to the lines where the song is now. YES while it shows.
+- (BOOL)showKinetic:(double)now {
+    BOOL wanted = sgKinetic && !_compact && !_plain;
+    if (!wanted) {
+        if (_kinetic) {
+            [_kinetic removeFromSuperview];
+            _kinetic = nil;
+            _scroll.hidden = NO;
+            _arrangement++;
+            [self placeLinesAnimated:NO];
+        }
+        return NO;
+    }
+    if (!_kinetic) {
+        _kinetic = [[SGRKineticView alloc] initWithFrame:CGRectZero];
+        [self insertSubview:_kinetic aboveSubview:_scroll];
+        _scroll.hidden = YES;
+        _browsing = NO;
+    }
+    CGRect room = UIEdgeInsetsInsetRect(self.bounds, [self shownBand]);
+    if (!CGRectEqualToRect(_kinetic.frame, room)) _kinetic.frame = room;
+    [_kinetic showLines:_lines at:now];
+    return YES;
 }
 
 - (instancetype)initWithSampleLines:(NSArray<SGKaraokeLine *> *)lines length:(NSTimeInterval)length {

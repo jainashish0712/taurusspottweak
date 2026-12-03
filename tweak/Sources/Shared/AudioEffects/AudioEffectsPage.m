@@ -139,21 +139,24 @@ static NSArray<SGDSPEffect *> *effects(void) {
             // pageRow(@"Knobs", ^NSString *{ return SGDSPReverbPresetNames()[(NSUInteger)lround(SGDSPNumber(SGKeyDSPReverbPreset))]; },
             //         ^UIViewController *{ return SGDSPReverbPanel(); }),
             pageRow(@"Your presets", ^NSString *{ return SGDSPReverbPresetsSummary(); }, ^UIViewController *{ return SGDSPReverbPresetsPage(); }),
-            choice(@"Style", SGKeyDSPReverbStyle, SGDSPReverbStyleNames()),
-            slider(@"Space", SGKeyDSPReverbSpace, @" s"),
-            slider(@"Decay rate", SGKeyDSPReverbDecayRate, @"%"),
-            slider(@"Predelay", SGKeyDSPReverbPredelay, @" ms"),
-            slider(@"Brightness", SGKeyDSPReverbBrightness, @"%"),
-            slider(@"Character", SGKeyDSPReverbCharacter, @"%"),
-            slider(@"Thickness", SGKeyDSPReverbThickness, @"%"),
-            slider(@"Distance", SGKeyDSPReverbDistance, @"%"),
-            slider(@"Width", SGKeyDSPReverbWidth, @"%"),
-            slider(@"Ducking", SGKeyDSPReverbDucking, @"%"),
-            choice(@"Auto gate", SGKeyDSPReverbAutoGate, SGDSPOffOnNames()),
-            slider(@"Gate hold", SGKeyDSPReverbGateHold, @" ms"),
-            choice(@"Freeze", SGKeyDSPReverbFreeze, SGDSPOffOnNames()),
-            slider(@"Mix", SGKeyDSPReverbAmount, @"%"),
-            choice(@"Lock Mix", SGKeyDSPReverbMixLock, SGDSPOffOnNames()),
+            // Each named after the FabFilter Pro-R knob it stands for, as the owner knows them.
+            choice(@"Style (FabFilter's Style)", SGKeyDSPReverbStyle, SGDSPReverbStyleNames()),
+            slider(@"Space (FabFilter's Space)", SGKeyDSPReverbSpace, @" s"),
+            slider(@"Decay rate (FabFilter's Decay Rate)", SGKeyDSPReverbDecayRate, @"%"),
+            slider(@"Predelay (FabFilter's Predelay)", SGKeyDSPReverbPredelay, @" ms"),
+            // Owner's choice: these are fixed in AudioEffects.x (Brightness, Distance centred, Character 30 %, Width 75 %,
+            // the rest off). Uncomment a row together with its line there.
+            // slider(@"Brightness (FabFilter's Brightness)", SGKeyDSPReverbBrightness, @"%"),
+            // slider(@"Character (FabFilter's Character)", SGKeyDSPReverbCharacter, @"%"),
+            // slider(@"Thickness (FabFilter's Thickness)", SGKeyDSPReverbThickness, @"%"),
+            // slider(@"Distance (FabFilter's Distance)", SGKeyDSPReverbDistance, @"%"),
+            // slider(@"Width (FabFilter's Stereo Width)", SGKeyDSPReverbWidth, @"%"),
+            slider(@"Ducking (FabFilter's Ducking)", SGKeyDSPReverbDucking, @"%"),
+            // choice(@"Auto gate (FabFilter's Auto Gate)", SGKeyDSPReverbAutoGate, SGDSPOffOnNames()),
+            // slider(@"Gate hold (FabFilter's Gate Hold)", SGKeyDSPReverbGateHold, @" ms"),
+            // choice(@"Freeze (FabFilter's Freeze)", SGKeyDSPReverbFreeze, SGDSPOffOnNames()),
+            slider(@"Mix (FabFilter's Mix)", SGKeyDSPReverbAmount, @"%"),
+            choice(@"Lock Mix (FabFilter's Mix lock)", SGKeyDSPReverbMixLock, SGDSPOffOnNames()),
         ]),
         effect(SGKeyDSPConvolver, @"Convolver", @"Recorded rooms and speakers", @"waveform.path", @[
             fileRow(@"Impulse response", SGDSPFileImpulseResponse),
@@ -293,6 +296,8 @@ static UIFont *tabular(UIFont *font) {
     _detents = count > 0 && count <= 24;
     _title.font = SGTitleFont();
     _value.font = tabular(SGTitleFont());
+    _title.adjustsFontSizeToFitWidth = YES;   // long names (the reverb's "… (FabFilter's …)") shrink a little, not cut off
+    _title.minimumScaleFactor = 0.7;
     _title.text = title;
     _slider.minimumTrackTintColor = SGGreen();
     _slider.minimumValue = (float)range.min;

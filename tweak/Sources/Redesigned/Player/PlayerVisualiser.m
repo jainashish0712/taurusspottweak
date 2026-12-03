@@ -600,7 +600,8 @@ static NSString *const kShaderSource = @""
 "    texture2d<float> texCurrent [[texture(0)]],\n"
 "    texture2d<float> texNext [[texture(1)]],\n"
 "    sampler s [[sampler(0)]],\n"
-"    constant KawarpUniforms &u [[buffer(0)]]\n"
+"    constant KawarpUniforms &u [[buffer(0)]],\n"
+"    constant float4 *ripples [[buffer(1)]]\n"
 ") {\n"
 "    float2 uv = (in.texCoord - 0.5) / u.scale + 0.5;\n"
 "    uv = clamp(uv, 0.0, 1.0);\n"
@@ -620,6 +621,20 @@ static NSString *const kShaderSource = @""
 "    ) * centerWeight;\n"
 "\n"
 "    float2 warpedUV = uv + warp * u.intensity;\n"
+"    // Taps: a ring spreads from each finger (x, y in the view's 0...1, its age in seconds, w 1 or 0 for none),\n"
+"    // pushing the picture outward as it passes and fading as it grows.\n"
+"    float2 here = in.texCoord * u.resolution;\n"
+"    float lift = 0.0;\n"
+"    for (int i = 0; i < 4; i++) {\n"
+"        float4 r = ripples[i];\n"
+"        if (r.w <= 0.0) continue;\n"
+"        float2 d = here - r.xy * u.resolution;\n"
+"        float len = length(d);\n"
+"        float x = (len / u.resolution.y - r.z * 0.55) / 0.06;\n"
+"        float ring = exp(-x * x) * exp(-r.z * 2.2) * r.w;\n"
+"        warpedUV += d / max(len, 0.0001) * ring * 0.035 * float2(u.resolution.y / u.resolution.x, 1.0);\n"
+"        lift += ring;\n"
+"    }\n"
 "    warpedUV = clamp(warpedUV, 0.0, 1.0);\n"
 "\n"
 "    float4 color1 = texCurrent.sample(s, warpedUV);\n"
@@ -632,6 +647,7 @@ static NSString *const kShaderSource = @""
 "\n"
 "    float gray = dot(color.rgb, float3(0.299, 0.587, 0.114));\n"
 "    color.rgb = mix(float3(gray), color.rgb, u.saturation);\n"
+"    color.rgb *= 1.0 + min(lift, 1.5) * 0.18;\n"
 "\n"
 "    float2 pixelPos = floor(in.texCoord * u.resolution);\n"
 "    float noise = hash31(float3(pixelPos, floor(u.time * 60.0)));\n"
@@ -655,7 +671,27 @@ struct KawarpUniforms {
 - (void)setBlurred:(BOOL)blurred animated:(BOOL)animated;
 - (void)appear:(BOOL)animated;
 - (void)disappear:(void (^)(void))done;
+- (void)updateMotion;
+- (void)tapAt:(CGPoint)point;
 @end
+
+// Taps: up to kRipples rings at once, each gone after kRippleLife; the warp's kick from one falls over kTapKickFall.
+enum { kRipples = 4 };
+static const CFTimeInterval kRippleLife = 1.6;
+static const double kTapKickFall = 0.25;
+// Beats, as kawarp.js (better-lyrics' @kawarp/core wrapper) plays them: looked for every kBeatEvery seconds, a beat
+// sends the warp's speed toward kBeatSpeed times and the zoom up by kBeatZoom; both ease back once it passes. Its
+// easing was per frame at 60 (speed 5 %, zoom up 50 % and down 12 % of the way a frame); here per second, so 30,
+// 60 and 120 frames a second ease alike. A beat is the bass this many dB over its own last kBassMemory seconds,
+// which finds the kick in quiet and loud masters alike (kawarp.js's "a sample over 0.75" fires nonstop on loud ones).
+static const double kBeatEvery = 0.1, kBassMemory = 1.5;
+static const float kBeatSpeed = 4, kBeatZoom = 0.02, kBeatOverBass = 3;
+static const double kSpeedEase = 0.05, kZoomEaseUp = 0.5, kZoomEaseDown = 0.12;
+// Kawarp draws a blurred 128-pixel cover, so half the screen's resolution each way looks the same at a quarter of
+// the pixels: 120 frames a second costs about half of what 60 did at full resolution.
+static const CGFloat kKawarpRenderScale = 0.5;
+// The warp's pace at Speed 1.0× and 60 fps, against kawarp.js's: the owner wanted it livelier.
+static const float kKawarpPace = 2;
 
 @implementation SGRKawarpView {
     CAMetalLayer *_metalLayer;
@@ -681,6 +717,19 @@ struct KawarpUniforms {
     UIVisualEffectView *_lyricsBlur;
     UIViewPropertyAnimator *_lyricsBlurAnimator;
     BOOL _lyricsRequested;
+
+    simd_float2 _rippleAt[kRipples];
+    CFTimeInterval _rippleBorn[kRipples];
+    NSUInteger _nextRipple;
+    CFTimeInterval _ripplesUntil;
+    float _tapKick;
+    float _frameRate;   // what the link asks for now
+
+    BOOL _readerOn;
+    CFTimeInterval _lastBeatLook;
+    float _bassRecent;
+    BOOL _bassKnown, _beat;
+    float _beatSpeed, _zoom;   // eased: 1 ... kBeatSpeed, 0 ... kBeatZoom
 }
 
 + (Class)layerClass {
@@ -788,7 +837,9 @@ struct KawarpUniforms {
     [super layoutSubviews];
     CGRect bounds = self.bounds;
     _lyricsBlur.frame = bounds;
-    CGSize nativeSize = CGSizeMake(bounds.size.width * self.contentScaleFactor, bounds.size.height * self.contentScaleFactor);
+    CGFloat display = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : UIScreen.mainScreen.scale;
+    CGFloat scale = MAX(1, display * kKawarpRenderScale);
+    CGSize nativeSize = CGSizeMake(round(bounds.size.width * scale), round(bounds.size.height * scale));
     if (!CGSizeEqualToSize(_metalLayer.drawableSize, nativeSize) && nativeSize.width > 0 && nativeSize.height > 0) {
         _metalLayer.drawableSize = nativeSize;
     }
@@ -923,11 +974,53 @@ struct KawarpUniforms {
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    [self setNeedsLayout];   // the screen's scale is known now
     [self updateMotion];
 }
 
 - (void)updateMotionSoon {
     dispatch_async(dispatch_get_main_queue(), ^{ [self updateMotion]; });
+}
+
+// Every kBeatEvery: is this a beat? Then speed and zoom ease toward the beat's or back to rest.
+- (void)followBeats:(CFTimeInterval)now dt:(double)dt {
+    if (!_readerOn || SGPlayerState().isPaused) {
+        _beat = NO;
+    } else if (now - _lastBeatLook >= kBeatEvery) {
+        double since = _lastBeatLook > 0 ? MIN(now - _lastBeatLook, 1) : kBeatEvery;
+        _lastBeatLook = now;
+        float levels[SGRSpectrumBands];
+        SGRSpectrumRead(levels);
+        float bass = (levels[0] + levels[1] + levels[2]) / 3;
+        if (!_bassKnown || bass <= SGRSpectrumFloor + 1) {
+            _bassRecent = bass;
+            _bassKnown = bass > SGRSpectrumFloor + 1;
+            _beat = NO;
+        } else {
+            _beat = bass - _bassRecent > kBeatOverBass;
+            _bassRecent += (bass - _bassRecent) * (float)MIN(1, since / kBassMemory);
+        }
+    }
+    if (_beatSpeed < 1) _beatSpeed = 1;
+    double frames = dt * 60;   // kawarp.js eased per frame at 60
+    _beatSpeed += ((_beat ? kBeatSpeed : 1) - _beatSpeed) * (float)(1 - pow(1 - kSpeedEase, frames));
+    float target = _beat ? kBeatZoom : 0;
+    double ease = target > _zoom ? kZoomEaseUp : kZoomEaseDown;
+    _zoom += (target - _zoom) * (float)(1 - pow(1 - ease, frames));
+}
+
+// A finger down on the player: a ring from it and a kick to the warp, as a beat gives. It moves even while the
+// song is paused, until the ring is gone.
+- (void)tapAt:(CGPoint)point {
+    CGSize size = self.bounds.size;
+    if (size.width <= 0 || size.height <= 0 || _lyricsRequested || SGRReduceMotion()) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    NSUInteger i = _nextRipple++ % kRipples;
+    _rippleAt[i] = simd_make_float2((float)(point.x / size.width), (float)(point.y / size.height));
+    _rippleBorn[i] = now;
+    _ripplesUntil = now + kRippleLife;
+    _tapKick = 1;
+    [self updateMotion];
 }
 
 - (void)updateMotion {
@@ -940,17 +1033,32 @@ struct KawarpUniforms {
         if (wait > 0) [self performSelector:@selector(updateMotion) withObject:nil afterDelay:wait + 0.05 inModes:@[NSRunLoopCommonModes]];
     }
     BOOL playing = !SGPlayerState().isPaused;
-    [self setMoving:may && playing];
+    NSTimeInterval rippling = _ripplesUntil - CACurrentMediaTime();
+    if (may && !playing && rippling > 0) {
+        [self performSelector:@selector(updateMotion) withObject:nil afterDelay:rippling + 0.05 inModes:@[NSRunLoopCommonModes]];
+    }
+    [self setMoving:may && (playing || rippling > 0)];
 }
 
 - (void)setMoving:(BOOL)moving {
+    // Its own claim on the spectrum's reader: before, Kawarp only heard the music while another background had it on.
+    BOOL listen = moving && SGEnabled(SGRKeyKawarpAudioReactive);
+    if (listen != _readerOn) {
+        _readerOn = listen;
+        needReader(listen);
+        _bassKnown = NO;
+    }
     if (moving) {
         if (!_link) {
             _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
             [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
             _lastFrameTime = 0;
         }
-        float most = SGRReduceMotion() ? 15 : _lyricsRequested ? 30 : 60;
+        static const float rates[] = {30, 60, 120};
+        NSInteger choice = SGInt(SGRKeyKawarpFrameRate, 2);
+        float chosen = rates[choice >= 0 && choice < 3 ? choice : 2];
+        float most = SGRReduceMotion() ? 15 : _lyricsRequested ? fminf(30, chosen) : chosen;
+        _frameRate = most;
         _link.preferredFrameRateRange = CAFrameRateRangeMake(most / 2, most, most);
     } else if (_link) {
         [_link invalidate];
@@ -965,18 +1073,16 @@ struct KawarpUniforms {
     double dt = _lastFrameTime ? MIN(now - _lastFrameTime, 0.1) : link.duration;
     _lastFrameTime = now;
 
-    // Speed setting (default 100%)
-    float speedMultiplier = (float)SGInt(SGRKeyKawarpSpeed, 100) / 100.0f;
-    _accumulatedTime += dt * speedMultiplier;
+    // Speed setting (default 100%), scaled by the frame rate asked for: the Speed slider's pace at 60, twice it at 120,
+    // half at 30. By the rate asked for, not the frames that came, so a dropped frame does not stutter the warp.
+    // Still while paused, when only a tap's ring moves.
+    [self followBeats:now dt:dt];
+    float speedMultiplier = kKawarpPace * (float)SGInt(SGRKeyKawarpSpeed, 100) / 100.0f * (_frameRate > 0 ? _frameRate : 60) / 60.0f;
+    if (!SGPlayerState().isPaused) _accumulatedTime += dt * speedMultiplier * fmaxf(1, _beatSpeed);
 
-    // Optional audio reactivity pulse
     float baseIntensity = (float)SGInt(SGRKeyKawarpIntensity, 100) / 100.0f;
-    if (SGEnabled(SGRKeyKawarpAudioReactive)) {
-        float levels[SGRSpectrumBands];
-        SGRSpectrumRead(levels);
-        float bass = fmaxf(0.0f, (levels[0] + levels[1] + levels[2]) / 3.0f + 60.0f) / 60.0f;
-        baseIntensity *= (1.0f + 0.25f * fminf(1.0f, bass));
-    }
+    _tapKick *= (float)exp(-dt / kTapKickFall);
+    baseIntensity *= 1.0f + 0.6f * _tapKick;
 
     // Crossfade blend factor
     float blend = 1.0f;
@@ -1014,10 +1120,20 @@ struct KawarpUniforms {
     u.intensity = baseIntensity;
     u.saturation = (float)SGInt(SGRKeyKawarpSaturation, 150) / 100.0f;
     u.dithering = (float)SGInt(SGRKeyKawarpDither, 80) / 10000.0f;
-    u.scale = (float)SGInt(SGRKeyKawarpScale, 100) / 100.0f;
+    u.scale = (float)SGInt(SGRKeyKawarpScale, 125) / 100.0f + _zoom;
     u.blend = blend;
     u.resolution = simd_make_float2((float)self.bounds.size.width, (float)self.bounds.size.height);
     [enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
+
+    simd_float4 ripples[kRipples];
+    CFTimeInterval clock = CACurrentMediaTime();
+    for (int i = 0; i < kRipples; i++) {
+        double age = clock - _rippleBorn[i];
+        ripples[i] = _rippleBorn[i] > 0 && age < kRippleLife
+            ? simd_make_float4(_rippleAt[i].x, _rippleAt[i].y, (float)age, 1)
+            : simd_make_float4(0, 0, 0, 0);
+    }
+    [enc setFragmentBytes:ripples length:sizeof ripples atIndex:1];
 
     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
     [enc endEncoding];
@@ -1033,8 +1149,7 @@ struct KawarpUniforms {
 static SGRKawarpView *sg_kawarpView;
 
 BOOL SGRPlayerKawarpShowing(void) {
-    SGRPlayerBackgroundKind background = SGRPlayerBaseBackground();
-    return background == SGRPlayerBackgroundKawarp || background == SGRPlayerBackgroundFill;
+    return SGRPlayerBaseBackground() == SGRPlayerBackgroundKawarp;
 }
 
 UIView *SGRPlayerKawarpPreview(void) {
@@ -1050,33 +1165,6 @@ static void layOutKawarp(SGRArtworkField *field) {
     CGFloat screen = field.window.bounds.size.height ?: size.height;
     CGRect frame = CGRectMake(0, 0, size.width, MAX(size.height, screen) + field.bleed.bottom);
     if (!CGRectEqualToRect(sg_kawarpView.frame, frame)) sg_kawarpView.frame = frame;
-
-    BOOL isFill = SGRPlayerBaseBackground() == SGRPlayerBackgroundFill;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    if (isFill) {
-        CAGradientLayer *mask = (CAGradientLayer *)sg_kawarpView.layer.mask;
-        if (![mask isKindOfClass:CAGradientLayer.class]) {
-            mask = [CAGradientLayer layer];
-            mask.startPoint = CGPointMake(0.5, 0);
-            mask.endPoint = CGPointMake(0.5, 1);
-            sg_kawarpView.layer.mask = mask;
-        }
-        mask.frame = sg_kawarpView.bounds;
-        CGFloat h = MAX(1, CGRectGetHeight(sg_kawarpView.bounds));
-        CGFloat start = MIN(1.0, MAX(0.0, (screen * 0.45) / h));
-        CGFloat end = MIN(1.0, MAX(0.0, (screen * 0.62) / h));
-        mask.colors = @[(id)[UIColor colorWithWhite:1 alpha:0].CGColor,
-                        (id)[UIColor colorWithWhite:1 alpha:0].CGColor,
-                        (id)[UIColor colorWithWhite:1 alpha:1].CGColor,
-                        (id)[UIColor colorWithWhite:1 alpha:1].CGColor];
-        mask.locations = @[@(0.0), @(start), @(end), @(1.0)];
-        sg_kawarpView.alpha = field.fillOpacity;
-    } else {
-        sg_kawarpView.layer.mask = nil;
-        sg_kawarpView.alpha = 1.0;
-    }
-    [CATransaction commit];
 }
 
 void SGRPlayerKawarpUpdate(void) {
@@ -1099,6 +1187,16 @@ void SGRPlayerKawarpUpdate(void) {
     } else {
         BOOL open = SGRPlayerLyricsOpen();
         if (open != sg_kawarpView.blurred) [sg_kawarpView setBlurred:open animated:sg_kawarpView.window != nil];
+        [sg_kawarpView updateMotion];   // the frame rate may have changed
     }
+}
+
+NSArray<NSString *> *SGRKawarpFrameRates(void) {
+    return @[@"30 fps", @"60 fps", @"120 fps"];
+}
+
+void SGRPlayerKawarpTap(UIView *view, CGPoint point) {
+    if (!sg_kawarpView.window) return;
+    [sg_kawarpView tapAt:[sg_kawarpView convertPoint:point fromView:view]];
 }
 

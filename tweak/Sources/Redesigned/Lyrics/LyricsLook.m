@@ -73,7 +73,7 @@ NSInteger SGRLyricsLookPresetIndex(SGRLyricsLook look) {
 #pragma mark - the animation
 
 NSArray<NSString *> *SGRLyricsAnimationNames(void) {
-    return @[@"Wave", @"Glow", @"Bounce", @"Ripple", @"Float", @"Apple Music", @"Snappy"];
+    return @[@"Wave", @"Glow", @"Bounce", @"Ripple", @"Float", @"Apple Music", @"Snappy", @"Kinetic"];
 }
 
 static const SGRLyricsAnimation animations[] = {
@@ -85,6 +85,8 @@ static const SGRLyricsAnimation animations[] = {
     {NO,  10, 0,   0,  0,    NO,  44, 0.97, 1600, 0.9, 0.9,  0.05, 0.6},    // Float: the whole word drifts up
     {NO,  2.5, 0,  0,  0,    NO,  22, 0.97, 700,  0.7, 0.86, 0.04, 0.35},   // Apple Music
     {NO,  1,  0,   0,  0,    NO,  10, 0.97, 500,  0.3, 1.0,  0,    0.12},   // Snappy: nearly at once
+    // Kinetic: one word at a time in 3D (SGRKineticView.m); the rest is Apple Music's, for where it falls back.
+    {NO,  2.5, 0,  0,  0,    NO,  22, 0.97, 700,  0.7, 0.86, 0.04, 0.35, YES},
 };
 
 void SGRResetLyricsLook(id changer) {

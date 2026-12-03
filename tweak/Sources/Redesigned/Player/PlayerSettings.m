@@ -551,7 +551,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGSetInt(SGRKeyKawarpTint, 15);
         SGSetInt(SGRKeyKawarpTintColor, 0x28283C);
         SGSetInt(SGRKeyKawarpDither, 80);
-        SGSetInt(SGRKeyKawarpScale, 100);
+        SGSetInt(SGRKeyKawarpScale, 125);
         refreshKawarpTextures();
         [weakPage.tableView reloadData];
     });
@@ -567,7 +567,12 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     });
     tintColorRow.visible = kawarpBackdrop;
 
+    SGModRow *kawarpFrameRate = SGChoiceRow(@"Frame rate", @"Faster and smoother the higher; 120 needs highfpslib and uses more battery",
+                                            SGRKeyKawarpFrameRate, SGRKawarpFrameRates(), 2);
+    kawarpFrameRate.visible = kawarpBackdrop;
+    kawarpFrameRate.chosen = ^(NSInteger index) { (void)index; SGRPlayerKawarpUpdate(); };
     NSArray<SGModRow *> *kawarpRows = @[
+        kawarpFrameRate,
         kawarpSlider(@"Warp", SGRKeyKawarpWarp, 0.0, 1.0, 0.01, 1.0, 100.0, @"%.2f", kawarpBackdrop, refreshKawarp),
         kawarpSlider(@"Blur", SGRKeyKawarpBlur, 1.0, 40.0, 1.0, 8.0, 1.0, @"%.0f", kawarpBackdrop, refreshKawarpTextures),
         kawarpSlider(@"Speed", SGRKeyKawarpSpeed, 0.1, 3.0, 0.1, 1.0, 100.0, @"%.1f×", kawarpBackdrop, refreshKawarp),
@@ -576,11 +581,11 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         kawarpSlider(@"Tint", SGRKeyKawarpTint, 0.0, 100.0, 1.0, 15.0, 1.0, @"%.0f%%", kawarpBackdrop, refreshKawarpTextures),
         tintColorRow,
         kawarpSlider(@"Dither", SGRKeyKawarpDither, 0.0, 20.0, 0.1, 8.0, 10.0, @"%.1f", kawarpBackdrop, refreshKawarp),
-        kawarpSlider(@"Scale", SGRKeyKawarpScale, 0.01, 4.0, 0.01, 1.0, 100.0, @"%.2f", kawarpBackdrop, refreshKawarp),
+        kawarpSlider(@"Scale", SGRKeyKawarpScale, 0.01, 4.0, 0.01, 1.25, 100.0, @"%.2f", kawarpBackdrop, refreshKawarp),
         kawarpReset,
     ];
 
-    SGModRow *smooth = SGOptionRow(@"Smooth", @"120 frames a second instead of 60", SGRKeyPleasuresSmooth);
+    SGModRow *smooth = SGSwitchRow(@"Smooth", @"120 frames a second instead of 60", SGRKeyPleasuresSmooth);
     smooth.visible = pleasuresBackdrop;
     smooth.changed = ^(BOOL on) { (void)on; SGRPlayerPleasuresUpdate(); };
     NSArray<SGModRow *> *pleasuresRows = @[

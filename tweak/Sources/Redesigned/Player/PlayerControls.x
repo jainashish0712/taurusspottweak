@@ -375,8 +375,44 @@ static UIImage *sgr_emptyThumbImage(void) {
     return img;
 }
 
+// Music's scrubber is one capsule with the played part cut straight where it ends. Each of UISlider's two track
+// pieces was its own capsule, so with no thumb over the join the bar pinched in at the playhead. Now the pieces
+// are flat (plain one-colour track images, which also stand in for the tints) and the slider is masked to the
+// track's capsule (sized in its layoutSubviews below). Set from here, outside the slider's layout, like the tints.
+static UIImage *flatTrackImage(UIColor *colour) {
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(1, 1)];
+    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [colour setFill];
+        UIRectFill(CGRectMake(0, 0, 1, 1));
+    }];
+    return [image resizableImageWithCapInsets:UIEdgeInsetsZero resizingMode:UIImageResizingModeStretch];
+}
+
+static void flattenSliderTrack(UISlider *slider) {
+    static UIImage *played, *ahead;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        played = flatTrackImage(UIColor.whiteColor);
+        ahead = flatTrackImage([UIColor colorWithWhite:1 alpha:0.24]);
+    });
+    if ([slider minimumTrackImageForState:UIControlStateNormal] != played) {
+        for (NSNumber *state in @[@(UIControlStateNormal), @(UIControlStateHighlighted)]) {
+            [slider setMinimumTrackImage:played forState:state.unsignedIntegerValue];
+            [slider setMaximumTrackImage:ahead forState:state.unsignedIntegerValue];
+        }
+    }
+    if (!slider.maskView) {
+        UIView *capsule = [UIView new];
+        capsule.backgroundColor = UIColor.blackColor;
+        capsule.layer.cornerCurve = kCACornerCurveContinuous;
+        slider.maskView = capsule;
+        [slider setNeedsLayout];
+    }
+}
+
 static void stripSliderThumb(UISlider *slider) {
     if (!slider) return;
+    flattenSliderTrack(slider);   // every place that strips the thumb also keeps the track flat and masked
     UIImage *empty = sgr_emptyThumbImage();
     [slider setThumbImage:empty forState:UIControlStateNormal];
     [slider setThumbImage:empty forState:UIControlStateHighlighted];
@@ -419,18 +455,6 @@ static BOOL isNowPlayingBar(UIView *view) {
     return NO;
 }
 
-// The capsule ends on the slider's own track pieces only: a view lying on the track's line and as tall as it,
-// rounded by its own height (mid animation between rest and held too), and only written when it changes.
-static void roundIfTrack(UIView *view, UISlider *slider, CGRect track) {
-    CGRect frame = [slider convertRect:view.bounds fromView:view];
-    CGFloat height = frame.size.height;
-    if (height <= 0 || fabs(height - track.size.height) > 3 || fabs(CGRectGetMidY(frame) - CGRectGetMidY(track)) > 3) return;
-    CGFloat radius = height / 2;
-    if (view.layer.cornerRadius != radius) view.layer.cornerRadius = radius;
-    if (view.layer.cornerCurve != kCACornerCurveContinuous) view.layer.cornerCurve = kCACornerCurveContinuous;
-    if (!view.clipsToBounds) view.clipsToBounds = YES;
-}
-
 %hook _TtCO17NowPlaying_ECMKit11ProgressBar6Slider
 - (BOOL)isTracking {
     if (isNowPlayingBar((UIView *)self)) return %orig;
@@ -439,12 +463,14 @@ static void roundIfTrack(UIView *view, UISlider *slider, CGRect track) {
 - (void)layoutSubviews {
     %orig;
     if (isNowPlayingBar((UIView *)self)) return;
+    // The capsule the track shows through (flattenSliderTrack): the track's own rect, rest or held, so it grows
+    // with the track when held, inside the same animation. Only written when it changes.
     UISlider *slider = (UISlider *)self;
+    UIView *capsule = slider.maskView;
+    if (!capsule) return;
     CGRect track = [slider trackRectForBounds:slider.bounds];
-    for (UIView *sub in slider.subviews) {
-        roundIfTrack(sub, slider, track);
-        for (UIView *child in sub.subviews) roundIfTrack(child, slider, track);
-    }
+    if (!CGRectEqualToRect(capsule.frame, track)) capsule.frame = track;
+    if (capsule.layer.cornerRadius != track.size.height / 2) capsule.layer.cornerRadius = track.size.height / 2;
 }
 - (CGRect)trackRectForBounds:(CGRect)bounds {
     if (isNowPlayingBar((UIView *)self)) return %orig;

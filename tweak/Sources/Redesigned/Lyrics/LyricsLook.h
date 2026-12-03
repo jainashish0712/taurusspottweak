@@ -37,14 +37,17 @@ UIFont *SGRLyricsFont(CGFloat size, UIFontWeight weight);
 // makes the rise overshoot. The others lift the whole word by `wordLift`. `feather` is the sweep's soft edge,
 // `dimScale` how far the other lines shrink, `riseMs` how long a word takes, `move` and `damping` how the
 // lines slide to a new place, `stagger` the delay each line further down adds, `fade` how long a line lit
-// whole takes to come up to white. The Glow and Wave sliders scale `glow` and `letterLift`.
+// whole takes to come up to white. The Glow and Wave sliders scale `glow` and `letterLift`. `kinetic` sets the
+// song as one word at a time instead (SGRKineticView.h), wherever there is room for it: not in the small preview
+// under the player's cover, and not for lyrics with no timing.
 typedef struct {
     BOOL letters;
     CGFloat wordLift, letterLift, glow, spread;
     BOOL bounce;
     CGFloat feather, dimScale, riseMs, move, damping, stagger, fade;
+    BOOL kinetic;
 } SGRLyricsAnimation;
-NSArray<NSString *> *SGRLyricsAnimationNames(void);   // Wave, Glow, Bounce, Ripple, Float, Apple Music, Snappy
+NSArray<NSString *> *SGRLyricsAnimationNames(void);   // Wave, Glow, Bounce, Ripple, Float, Apple Music, Snappy, Kinetic
 // Back to the defaults: the first preset, the system font and Apple Music's animation.
 void SGRResetLyricsLook(id changer);
 NSInteger SGRLyricsAnimationIndex(void);

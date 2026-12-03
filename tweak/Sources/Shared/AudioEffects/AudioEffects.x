@@ -335,22 +335,26 @@ static void applyEffect(SGDSPEngine *engine, NSString *effect) {
         what = [NSString stringWithFormat:@"Liveprog %@%@%@", onOff(on), on ? @", " : @"", on ? [NSString stringWithFormat:@"%@ compiled in %.0f ms",
                 path.lastPathComponent, (CFAbsoluteTimeGetCurrent() - start) * 1000] : @""];
     } else if ([effect isEqualToString:SGKeyDSPReverb]) {
+        // Owner's choice: only Space, Decay rate, Predelay and Mix (plus Style and Ducking to try) are set by hand. The rest are
+        // fixed here, not from storage, so a preset or an old setting cannot bring them back; their sliders are hidden
+        // in AudioEffectsPage.m. Values as in the owner's Pro-R: knobs centred, Character a little under, Width 75 %.
+        // To give one back, restore its SGDSPNumber line (kept below) and its row.
         SGDSPReverbParams params = {
             .space = SGDSPNumber(SGKeyDSPReverbSpace),
             .decayRate = SGDSPNumber(SGKeyDSPReverbDecayRate),
-            .brightness = SGDSPNumber(SGKeyDSPReverbBrightness),
-            .character = SGDSPNumber(SGKeyDSPReverbCharacter),
-            .distance = SGDSPNumber(SGKeyDSPReverbDistance),
-            .width = SGDSPNumber(SGKeyDSPReverbWidth),
+            .brightness = 0,     // SGDSPNumber(SGKeyDSPReverbBrightness), -100 ... +100: 0 is centred
+            .character = 30,     // SGDSPNumber(SGKeyDSPReverbCharacter): over 50 Geode turns grainy, then chorused
+            .distance = 50,      // SGDSPNumber(SGKeyDSPReverbDistance)
+            .width = 75,         // SGDSPNumber(SGKeyDSPReverbWidth)
             .amount = SGDSPNumber(SGKeyDSPReverbAmount),
         };
         params.style = (int)SGDSPNumber(SGKeyDSPReverbStyle);
-        params.thickness = SGDSPNumber(SGKeyDSPReverbThickness);
+        params.thickness = 0;    // SGDSPNumber(SGKeyDSPReverbThickness)
         params.predelay = SGDSPNumber(SGKeyDSPReverbPredelay);
         params.ducking = SGDSPNumber(SGKeyDSPReverbDucking);
-        params.autoGate = SGDSPNumber(SGKeyDSPReverbAutoGate) > 0.5;
+        params.autoGate = false; // SGDSPNumber(SGKeyDSPReverbAutoGate) > 0.5
         params.gateHold = SGDSPNumber(SGKeyDSPReverbGateHold);
-        params.freeze = SGDSPNumber(SGKeyDSPReverbFreeze) > 0.5;
+        params.freeze = false;   // SGDSPNumber(SGKeyDSPReverbFreeze) > 0.5
         params.decayBandCount = SGDSPReverbBands(SGKeyDSPReverbDecayEQ, params.decayBands);
         params.postBandCount = SGDSPReverbBands(SGKeyDSPReverbPostEQ, params.postBands);
         SGDSPEngineSetReverb(engine, on, params);
