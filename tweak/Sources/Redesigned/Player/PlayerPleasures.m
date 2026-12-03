@@ -310,7 +310,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
 #pragma mark - colour
 
 // The script's palette: the colour at the front, more saturated toward the back (3 x at the oldest).
-- (void)setColour:(simd_float3 rgb) {
+- (void)setColour:(simd_float3)rgb {
     float gray = 0.299f * rgb.x + 0.587f * rgb.y + 0.114f * rgb.z;
     for (int i = 0; i < kHistory; i++) {
         float sat = 3.0f - 2.0f * (float)i / (kHistory - 1);
