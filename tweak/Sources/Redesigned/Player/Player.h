@@ -51,6 +51,15 @@ NSArray<NSString *> *SGRKawarpFrameRates(void);
 #define SGRKeyPleasuresSmooth @"spotifyglass.redesign.pleasures.smooth"
 #define SGRKeyPleasuresGlow @"spotifyglass.redesign.pleasures.glow"
 #define SGRKeyPleasuresSpeed @"spotifyglass.redesign.pleasures.speed"
+// Player -> Tuning (PlayerSettings.m): values still being tried on the phone. Each goes back to a constant once the
+// owner settles on it. Kawarp's tap beat in percent (0 off), Pleasures' line count, the playback row's extra side
+// inset in points, the fullscreen hold in ms, and the stems' Core ML engine (0 Neural Engine + GPU, 1 GPU only; read
+// by name in SCNetSeparator.swift, next time stems turn on).
+#define SGRKeyTuneTapBeat @"spotifyglass.tuning.tapBeat"
+#define SGRKeyTunePleasuresLines @"spotifyglass.tuning.pleasuresLines"
+#define SGRKeyTuneControlsInset @"spotifyglass.tuning.controlsInset"
+#define SGRKeyTuneFullscreenHold @"spotifyglass.tuning.fullscreenHold"
+#define SGRKeyTuneStemsEngine @"spotifyglass.tuning.stemsEngine"
 extern NSNotificationName const SGRPlayerBlurOpacityDidChangeNotification;
 void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackgroundKind kind);
 
@@ -72,6 +81,9 @@ CGRect SGRPlayerArtworkAreaIn(UIView *host);
 void SGRPlayerSetCoverHidden(BOOL hidden);
 CGFloat SGRPlayerCoverScale(void);
 BOOL SGRPlayerCoverShouldBeShown(void);
+// The 1.5 s hold's fullscreen (PlayerGestures.x): fades everything beside the background again, or brings it back
+// when it has ended. Called as the background is laid out, which Spotify does on every scroll frame.
+void SGRPlayerFullscreenApply(void);
 void SGRPlayerUpdateCoverVisibility(BOOL animated);
 void SGRPlayerScaleEveryCover(BOOL animated);
 
@@ -132,7 +144,7 @@ UIView *SGRPlayerVisualiserPreview(void);
 BOOL SGRPlayerKawarpShowing(void);
 void SGRPlayerKawarpUpdate(void);
 UIView *SGRPlayerKawarpPreview(void);
-// A finger down on the player at `point` in `view`: Kawarp rings out from it and kicks like a beat.
+// A finger down on the player at `point` in `view`: Kawarp plays a beat (speeds up, zooms in, swells).
 void SGRPlayerKawarpTap(UIView *view, CGPoint point);
 
 BOOL SGRPlayerPleasuresShowing(void);

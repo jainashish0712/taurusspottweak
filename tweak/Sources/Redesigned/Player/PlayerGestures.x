@@ -64,6 +64,77 @@ static char kSGRStemsEdgeGestureKey;
 static char kSGRAudioEffectsEdgeGestureKey;
 static char kSGRKawarpTapKey;
 
+#pragma mark - fullscreen
+
+// Hold kFullscreenHold on the player's open space and everything but the background goes, a fullscreen of its own;
+// the same hold brings it all back, and so does closing the player. Every view beside the background's line of
+// superviews is faded out (so it takes no touches either) and faded again whenever the player or the background
+// is laid out, which catches a cell Spotify brings back or sets visible again. Not from a control, the cover (its
+// sides hold for 2x speed) or the lyrics (a hold there explains a line).
+static const CFTimeInterval kFullscreenHold = 1.5;
+static BOOL sg_fullscreen;
+static __weak UIView *sg_fullscreenHost;
+static NSHashTable<UIView *> *sg_faded;
+static char kSGRFullscreenHoldKey, kFadedAlphaKey;
+
+@interface SGRFullscreenHoldDelegate : NSObject <UIGestureRecognizerDelegate>
+@end
+
+@implementation SGRFullscreenHoldDelegate
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    return YES;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    Class lyrics = NSClassFromString(@"SGRKaraokeView");
+    for (UIView *v = touch.view; v; v = v.superview) {
+        if ([v isKindOfClass:UIControl.class] || (lyrics && [v isKindOfClass:lyrics])) return NO;
+        if ([NSStringFromClass(v.class) containsString:@"CoverArtTilt"]) return NO;
+    }
+    return YES;
+}
+@end
+
+void SGRPlayerFullscreenApply(void) {
+    if (!sg_faded) sg_faded = [NSHashTable weakObjectsHashTable];
+    UIView *host = sg_fullscreenHost, *keep = (UIView *)SGRPlayerField();
+    NSMutableSet<UIView *> *fading = [NSMutableSet set];
+    if (sg_fullscreen && host.window && keep.window == host.window) {
+        // Up from the background to the player's view: what sits beside each step goes. The player's view and what
+        // holds it never do, or the hold that brings everything back could not be reached.
+        for (UIView *v = keep; v.superview && v != host; v = v.superview) {
+            for (UIView *sibling in v.superview.subviews) {
+                if (sibling != v && ![host isDescendantOfView:sibling]) [fading addObject:sibling];
+            }
+        }
+    }
+    for (UIView *v in sg_faded.allObjects) {
+        if ([fading containsObject:v]) continue;
+        NSNumber *alpha = objc_getAssociatedObject(v, &kFadedAlphaKey);
+        if (alpha) v.alpha = alpha.doubleValue;
+        objc_setAssociatedObject(v, &kFadedAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [sg_faded removeObject:v];
+    }
+    for (UIView *v in fading) {
+        if (!objc_getAssociatedObject(v, &kFadedAlphaKey)) {
+            objc_setAssociatedObject(v, &kFadedAlphaKey, @(v.alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (v.alpha != 0) v.alpha = 0;
+        [sg_faded addObject:v];
+    }
+}
+
+static void setFullscreen(BOOL on, BOOL animated) {
+    if (sg_fullscreen == on) return;
+    sg_fullscreen = on;
+    if (!animated) {
+        SGRPlayerFullscreenApply();
+        return;
+    }
+    [UIView animateWithDuration:0.35 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                     animations:^{ SGRPlayerFullscreenApply(); } completion:nil];
+}
+
 %hook _TtC19NowPlaying_ViewImpl24NowPlayingViewController
 - (void)viewDidLayoutSubviews {
     %orig;
@@ -91,7 +162,7 @@ static char kSGRKawarpTapKey;
     }
 
     if (!objc_getAssociatedObject(host, &kSGRKawarpTapKey)) {
-        // A finger down anywhere but on a control rings Kawarp out from it (PlayerVisualiser.m); it does nothing else.
+        // A finger down anywhere but on a control plays Kawarp a beat (PlayerVisualiser.m); it does nothing else.
         SGRTouchWatcher *watcher = [SGRTouchWatcher new];
         watcher.touched = ^(UIView *view, CGPoint point) { SGRPlayerKawarpTap(view, point); };
         watcher.delegate = [SGRStemsEdgeGestureDelegate sharedDelegate];
@@ -101,6 +172,34 @@ static char kSGRKawarpTapKey;
         [host addGestureRecognizer:watcher];
         objc_setAssociatedObject(host, &kSGRKawarpTapKey, watcher, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+
+    sg_fullscreenHost = host;
+    UILongPressGestureRecognizer *hold = objc_getAssociatedObject(host, &kSGRFullscreenHoldKey);
+    if (!hold) {
+        static SGRFullscreenHoldDelegate *holdDelegate;
+        if (!holdDelegate) holdDelegate = [SGRFullscreenHoldDelegate new];
+        hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_fullscreenHeld:)];
+        hold.delegate = holdDelegate;
+        hold.cancelsTouchesInView = NO;
+        [host addGestureRecognizer:hold];
+        objc_setAssociatedObject(host, &kSGRFullscreenHoldKey, hold, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    // Player -> Tuning -> Fullscreen hold, read at every layout so a new value holds the next time the player opens.
+    NSTimeInterval wait = MAX(0.5, SGInt(SGRKeyTuneFullscreenHold, (NSInteger)lround(kFullscreenHold * 1000)) / 1000.0);
+    if (hold.minimumPressDuration != wait) hold.minimumPressDuration = wait;
+    if (sg_fullscreen) SGRPlayerFullscreenApply();
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    setFullscreen(NO, NO);
+}
+
+%new
+- (void)sgr_fullscreenHeld:(UILongPressGestureRecognizer *)hold {
+    if (hold.state != UIGestureRecognizerStateBegan) return;
+    SGPlayFeedback(SGFeedbackGrab);
+    setFullscreen(!sg_fullscreen, YES);
 }
 
 %new

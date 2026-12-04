@@ -42,7 +42,11 @@ public actor SCNetSeparator {
         self.dsp = dsp
 
         let config = MLModelConfiguration()
-        config.computeUnits = .cpuAndGPU
+        // Player -> Tuning -> Stems engine (SGRKeyTuneStemsEngine): 0, the default, the Neural Engine where Core ML can
+        // place a layer there, else the GPU, else the CPU, layer by layer, less power and heat than the GPU alone (the
+        // first load compiles for it: slower once, then cached); 1 the GPU only, as before.
+        let gpuOnly = UserDefaults.standard.integer(forKey: "spotifyglass.tuning.stemsEngine") == 1
+        config.computeUnits = gpuOnly ? .cpuAndGPU : .all
         config.allowLowPrecisionAccumulationOnGPU = true
 
         let loadedModel = try await MLModel.load(contentsOf: modelURL, configuration: config)

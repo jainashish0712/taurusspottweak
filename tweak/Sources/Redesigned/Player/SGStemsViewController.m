@@ -10,6 +10,12 @@
 #import "Shared/Stems/SGStemsBridge.h"
 #import "Shared/Stems/SGSpleeterModelManager.h"
 #import "Shared/Stems/SCNetModelManager.h"
+#import "Player.h"
+
+// The engine Player -> Tuning -> Stems engine asks for, as the card names it.
+static NSString *engineName(void) {
+    return SGInt(SGRKeyTuneStemsEngine, 0) == 1 ? @"Core ML (GPU)" : @"Core ML (Neural Engine + GPU)";
+}
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
@@ -255,7 +261,7 @@ static void stripSliderThumb(UISlider *slider) {
         if (self.modelDetailLabel) {
             SCNetModelManager *mgr = [SCNetModelManager sharedManager];
             if (mgr.isModelReady) {
-                self.modelDetailLabel.text = [NSString stringWithFormat:@"Engine: Core ML (CPU + GPU)\nRealtime: CPU %.0f%% • GPU %.0f%% • %@", cpu, gpu, thermal];
+                self.modelDetailLabel.text = [NSString stringWithFormat:@"Engine: %@\nRealtime: CPU %.0f%% • GPU %.0f%% • %@", engineName(), cpu, gpu, thermal];
             }
         }
     } else {
@@ -263,7 +269,7 @@ static void stripSliderThumb(UISlider *slider) {
         if (self.modelDetailLabel) {
             SCNetModelManager *mgr = [SCNetModelManager sharedManager];
             if (mgr.isModelReady) {
-                self.modelDetailLabel.text = [NSString stringWithFormat:@"Engine: Core ML (CPU + GPU)\nRealtime: CPU %.0f%% • %@", cpu, thermal];
+                self.modelDetailLabel.text = [NSString stringWithFormat:@"Engine: %@\nRealtime: CPU %.0f%% • %@", engineName(), cpu, thermal];
             }
         }
     }
@@ -773,7 +779,7 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
         // SCNetEngine.mm plays everything kDelayFrames (9 s) behind Spotify while stems are on.
         self.modelStatusLabel.text = SGStemsIsEnabled() ? @"● SCNet active, sound plays 9 s behind" : @"● SCNet ready";
         self.modelStatusLabel.textColor = SGRAccent();
-        self.modelDetailLabel.text = @"Engine: Core ML (CPU + GPU)";
+        self.modelDetailLabel.text = [@"Engine: " stringByAppendingString:engineName()];
         self.modelDetailLabel.textColor = SGRSecondary();
     } else if (mgr.state == SCNetModelStateDownloading) {
         self.modelStatusLabel.text = mgr.statusMessage ?: @"Downloading SCNet model…";

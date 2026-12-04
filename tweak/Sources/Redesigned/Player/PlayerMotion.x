@@ -513,7 +513,7 @@ static void setCoverShown(BOOL shown, BOOL animated) {
 BOOL SGRPlayerCoverShouldBeShown(void) {
     if (sg_motion) return NO;
     SGRPlayerBackgroundKind background = SGRPlayerBaseBackground();
-    if (background == SGRPlayerBackgroundFill) return NO;
+    if (background == SGRPlayerBackgroundFill || background == SGRPlayerBackgroundPleasures) return NO;   // Pleasures fills the room
     if (background == SGRPlayerBackgroundKawarp) return !SGFlag(SGRKeyKawarpCoverHidden, NO);
     return YES;
 }

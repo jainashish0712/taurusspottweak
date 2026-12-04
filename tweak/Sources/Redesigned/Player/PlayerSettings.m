@@ -615,6 +615,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                       }, refreshBlurOpacity),
     ];
 
+    BOOL (^always)(void) = ^BOOL { return YES; };
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
         SGNotedSection(@"This song", @[lyricsBlur, lyricsSource],
                        @"Lyrics blur and source are remembered separately for each song."),
@@ -650,6 +651,14 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                        SGOptionRow(@"Follow the cover", nil, SGRKeyPlayerFollowsCover)],
                        @"The volume slider controls this iPhone, or the speaker while Spotify plays on another device. "
                        @"Follow the cover paints the like, shuffle and repeat in the color of the song playing."),
+        SGNotedSection(@"Tuning", @[
+            kawarpSlider(@"Kawarp tap beat", SGRKeyTuneTapBeat, 0.0, 2.0, 0.1, 1.0, 100.0, @"%.1f×", always, nil),
+            kawarpSlider(@"Pleasures lines", SGRKeyTunePleasuresLines, 8.0, 25.0, 1.0, 18.0, 1.0, @"%.0f", always, nil),
+            kawarpSlider(@"Controls side inset", SGRKeyTuneControlsInset, 0.0, 40.0, 1.0, 18.0, 1.0, @"%.0f pt", always, nil),
+            kawarpSlider(@"Fullscreen hold", SGRKeyTuneFullscreenHold, 0.5, 3.0, 0.1, 1.5, 1000.0, @"%.1f s", always, nil),
+            SGChoiceRow(@"Stems engine", @"Applies the next time stems turn on", SGRKeyTuneStemsEngine, @[@"Neural Engine + GPU", @"GPU only"], 0)],
+                       @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
+                       @"player next lays out. Once a value is settled it becomes the default and its row goes."),
         SGNotedSection(@"Mini player", SGRNowPlayingBarRows(),
                        @"Apple Music style moves the now playing bar in between two tabs as you scroll down. "
                        @"The device button and moving background settings apply after you restart Spotify."), nil];

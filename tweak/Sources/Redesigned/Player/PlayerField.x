@@ -167,6 +167,7 @@ static SGRArtworkField *fieldIn(UIView *plane) {
     else if (plane.subviews.lastObject != field) [plane bringSubviewToFront:field];
     if (!CGRectEqualToRect(field.frame, plane.bounds)) field.frame = plane.bounds;
     SGRPlayerMotionFieldLaidOut();
+    SGRPlayerFullscreenApply();
     SGRPlayerVisualiserUpdate();
     SGRPlayerKawarpUpdate();
     SGRPlayerPleasuresUpdate();

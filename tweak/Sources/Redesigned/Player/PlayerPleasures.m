@@ -29,7 +29,7 @@
 #import "SGRSpectrum.h"
 
 enum {
-    kHistory = 25,                                     // lines
+    kMostLines = 25,                                   // the script's count; Player -> Tuning picks 8 ... 25, 18 default
     kPoints = SGRSpectrumLinearPoints,                 // points a line
     kFloatsPerLine = (kPoints - 1) * 6 * 3,            // two triangles a segment, x y edge a vertex
     kInFlight = 3,
@@ -37,7 +37,10 @@ enum {
 };
 // The script's constants.
 static const float kRotation = (float)(M_PI / 6), kDepth = 2, kGlowIntensity = 5;
-static const double kLinesPerSecond = 0.7 * 60;        // PROPAGATION_SPEED 0.7, at 60 frames a second
+// PROPAGATION_SPEED 0.7 at 60 frames a second for the script's 25 lines, slowed in step with fewer: they sit further
+// apart, so they would otherwise cross the screen faster than the script's did.
+static const double kLinesPerSecond = 0.7 * 60;
+static const int kDefaultLines = 18;
 // The script drew in canvas pixels, amplitude 200 and width 8 at the front; those read as tuned for a 1080p canvas,
 // so lengths scale with the scene's size against one that size (kReferenceSize: the script's `size` at 1920 x 1080).
 static const float kReferenceSize = 2400;
@@ -161,13 +164,14 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     dispatch_semaphore_t _inFlight;
     id<MTLTexture> _scene, _glowA, _glowB;
 
-    // The history: kHistory lines of kPoints, a ring; _newest is where the last push went.
-    float _history[kHistory][kPoints];
+    // The history: _lines lines of kPoints, a ring; _newest is where the last push went.
+    float _history[kMostLines][kPoints];
     float _pShape[kPoints];
-    int _newest;
+    int _lines, _newest;
+    simd_float3 _colour;      // the cover's, before the palette's ramp
     double _sincePush;        // in lines, 0 ... 1: how far the lines have slid since the last push
     float _kick, _bassRecent;
-    simd_float3 _palette[kHistory];
+    simd_float3 _palette[kMostLines];
 
     CADisplayLink *_link;
     CFTimeInterval _lastFrameTime;
@@ -200,7 +204,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     _metalLayer.opaque = YES;
     if (![self makePipelines]) return nil;
     for (int i = 0; i < kInFlight; i++) {
-        _vertices[i] = [_device newBufferWithLength:kHistory * kFloatsPerLine * sizeof(float) options:MTLResourceStorageModeShared];
+        _vertices[i] = [_device newBufferWithLength:kMostLines * kFloatsPerLine * sizeof(float) options:MTLResourceStorageModeShared];
         if (!_vertices[i]) return nil;
     }
     _inFlight = dispatch_semaphore_create(kInFlight);
@@ -210,6 +214,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
         float p = fabsf((float)i / (kPoints - 1) - 0.5f) * 2;
         _pShape[i] = 1 - p * p * p;
     }
+    _lines = kDefaultLines;
     [self setColour:simd_make_float3(0.9f, 0.9f, 0.95f)];
 
     _lyricsBlur = [[UIVisualEffectView alloc] initWithEffect:nil];
@@ -311,20 +316,68 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
 
 // The script's palette: the colour at the front, more saturated toward the back (3 x at the oldest).
 - (void)setColour:(simd_float3)rgb {
+    _colour = rgb;
     float gray = 0.299f * rgb.x + 0.587f * rgb.y + 0.114f * rgb.z;
-    for (int i = 0; i < kHistory; i++) {
-        float sat = 3.0f - 2.0f * (float)i / (kHistory - 1);
+    for (int i = 0; i < _lines; i++) {
+        float sat = 3.0f - 2.0f * (float)i / (_lines - 1);
         simd_float3 c = gray + (rgb - gray) * sat;
         _palette[i] = simd_make_float3(fminf(fmaxf(c.x, 0), 1), fminf(fmaxf(c.y, 0), 1), fminf(fmaxf(c.z, 0), 1));
     }
 }
 
-// The cover's most colourful flow colour at full brightness: the flow colours are kept dark for text over them, and
-// these lines glow.
+// The hue of the cover's most vivid pixels (32 x 32): the strongest saturation x brightness, and every pixel within 70 %
+// of it, averaged round the colour wheel. A small bright patch wins over a pale whole, which the palette's five
+// averaged colours (its quarters and the whole) lost: a beige cover with a yellow band gave peach. Nil for a cover
+// with nothing vivid in it.
+static UIColor *vividColour(UIImage *image) {
+    enum { kSide = 32 };
+    CGImageRef cg = image.CGImage;
+    if (!cg) return nil;
+    uint8_t pixels[kSide * kSide * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels, kSide, kSide, 8, kSide * 4, space,
+                                                 kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!context) return nil;
+    CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+    CGContextDrawImage(context, CGRectMake(0, 0, kSide, kSide), cg);
+    CGContextRelease(context);
+    float hue[kSide * kSide], sat[kSide * kSide], vivid[kSide * kSide], most = 0;
+    for (int i = 0; i < kSide * kSide; i++) {
+        float r = pixels[i * 4] / 255.0f, g = pixels[i * 4 + 1] / 255.0f, b = pixels[i * 4 + 2] / 255.0f;
+        float hi = fmaxf(r, fmaxf(g, b)), lo = fminf(r, fminf(g, b)), d = hi - lo;
+        sat[i] = hi > 0 ? d / hi : 0;
+        float h = 0;
+        if (d > 0) h = hi == r ? fmodf((g - b) / d + 6, 6) : hi == g ? (b - r) / d + 2 : (r - g) / d + 4;
+        hue[i] = h / 6;
+        vivid[i] = sat[i] * hi;
+        most = fmaxf(most, vivid[i]);
+    }
+    if (most < 0.2f) return nil;
+    float x = 0, y = 0, s = 0, weight = 0;
+    for (int i = 0; i < kSide * kSide; i++) {
+        if (vivid[i] < 0.7f * most) continue;
+        x += vivid[i] * cosf(hue[i] * 2 * (float)M_PI);
+        y += vivid[i] * sinf(hue[i] * 2 * (float)M_PI);
+        s += vivid[i] * sat[i];
+        weight += vivid[i];
+    }
+    float h = atan2f(y, x) / (2 * (float)M_PI);
+    return [UIColor colorWithHue:h < 0 ? h + 1 : h saturation:s / weight brightness:0.95 alpha:1];
+}
+
+// The cover's most vivid colour at full brightness (vividColour), or for a cover with none the most colourful flow
+// colour: the flow colours are kept dark for text over them, and these lines glow.
 - (void)artworkChanged {
     UIImage *image = SGRNowPlayingArtwork(NULL, NULL);
     if (!image) return;
     NSUInteger generation = ++_paletteGeneration;
+    UIColor *vivid = vividColour(image);
+    CGFloat vr, vg, vb, va;
+    if ([vivid getRed:&vr green:&vg blue:&vb alpha:&va]) {
+        [self setColour:simd_make_float3((float)vr, (float)vg, (float)vb)];
+        return;
+    }
     SGRPaletteRequest request = {CGSizeZero, NO, YES, YES, NO};
     __weak SGRPleasuresView *weakSelf = self;
     [SGRPalette paletteForImage:image request:request completion:^(SGRPalette *palette) {
@@ -420,7 +473,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
 #pragma mark - a frame
 
 - (void)pushLine {
-    _newest = (_newest + 1) % kHistory;
+    _newest = (_newest + 1) % _lines;
     float points[kPoints];
     SGRSpectrumReadLinear(points);
     for (int i = 0; i < kPoints; i++) _history[_newest][i] = points[i] * _pShape[i];
@@ -443,8 +496,16 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     double dt = _lastFrameTime ? MIN(now - _lastFrameTime, 0.1) : link.duration;
     _lastFrameTime = now;
 
+    // Player -> Tuning -> Pleasures lines: a new count starts the history afresh, its palette ramped to it.
+    int lines = (int)MIN(kMostLines, MAX(8, SGInt(SGRKeyTunePleasuresLines, kDefaultLines)));
+    if (lines != _lines) {
+        _lines = lines;
+        _newest = 0;
+        memset(_history, 0, sizeof _history);
+        [self setColour:_colour];
+    }
     double speed = MAX(0.1, SGInt(SGRKeyPleasuresSpeed, 100) / 100.0);
-    _sincePush += dt * kLinesPerSecond * speed;
+    _sincePush += dt * kLinesPerSecond * _lines / kMostLines * speed;
     while (_sincePush >= 1) {
         _sincePush -= 1;
         [self pushLine];
@@ -459,7 +520,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
         return;
     }
     id<MTLBuffer> buffer = _vertices[_frame++ % kInFlight];
-    size_t lineStart[kHistory], lineFloats[kHistory];
+    size_t lineStart[kMostLines], lineFloats[kMostLines];
     [self buildLines:(float *)buffer.contents width:(float)size.width height:(float)size.height starts:lineStart counts:lineFloats];
 
     id<MTLCommandBuffer> cmd = [_queue commandBuffer];
@@ -475,7 +536,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
     [enc setRenderPipelineState:_linePipeline];
     [enc setVertexBuffer:buffer offset:0 atIndex:0];
-    for (int i = 0; i < kHistory; i++) {
+    for (int i = 0; i < _lines; i++) {
         if (!lineFloats[i]) continue;
         // The oldest fades out as it slides behind the horizon, so it leaves rather than vanishes.
         simd_float3 colour = _palette[i] * (i == 0 ? (float)(1 - _sincePush) : 1.0f);
@@ -545,10 +606,10 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     const float slide = (float)_sincePush;
     simd_float2 points[kPoints];
     size_t at = 0;
-    for (int i = kHistory - 1; i >= 0; i--) {
-        // i = kHistory - 1 is the newest (front), 0 the oldest (back).
-        const float *line = _history[(_newest + 1 + i) % kHistory];
-        float p = 1 - ((float)i - slide) / (kHistory - 1);
+    for (int i = _lines - 1; i >= 0; i--) {
+        // i = _lines - 1 is the newest (front), 0 the oldest (back).
+        const float *line = _history[(_newest + 1 + i) % _lines];
+        float p = 1 - ((float)i - slide) / (_lines - 1);
         float z = 1 + p * kDepth, scale = 1 / z, y = A + B / z;
         float lw = size * scale * 1.5f, margin = (size - lw) * 0.5f, amp = 200 * scale * unit;
         float thickness = fmaxf(1, (8 * scale + _kick * 3) * unit) / 2;

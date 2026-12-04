@@ -175,13 +175,23 @@ static void playGlyph(UIView *host) {
     dispatch_once(&once, ^{ SGLog(@"redesign player: play glyph over %@ (disc %@ suppressed), spinner %@", NSStringFromClass(play.class), NSStringFromClass(disc.class), spinnerShowing(button) ? @"showing" : @"hidden"); });
 }
 
+static const CGFloat kRowInset = 18;
+
 %hook _TtC20NowPlaying_ModesImpl28PlaybackControlsElementsUnit
 - (void)viewDidLayoutSubviews {
     %orig;
     UIView *host = ((UIViewController *)self).viewIfLoaded;
     if (!host) return;
-    // The unit lays out before its row does, and the glyphs are centered on the buttons in it.
-    [SGRowIn(host) layoutIfNeeded];
+    // The unit lays out before its row does, and the glyphs are centered on the buttons in it. Shuffle and repeat
+    // sat out at the cover's edges; kRowInset more each side gathers the row toward the middle, nearer the Music app's.
+    UIStackView *row = SGRowIn(host);
+    CGFloat side = (CGFloat)MIN(40, MAX(0, SGInt(SGRKeyTuneControlsInset, (NSInteger)kRowInset)));   // Player -> Tuning
+    NSDirectionalEdgeInsets inset = NSDirectionalEdgeInsetsMake(0, side, 0, side);
+    if (row && !NSDirectionalEdgeInsetsEqualToDirectionalEdgeInsets(row.directionalLayoutMargins, inset)) {
+        row.directionalLayoutMargins = inset;
+        row.layoutMarginsRelativeArrangement = YES;
+    }
+    [row layoutIfNeeded];
     sg_controlsHost = host;
     skipGlyph(host, @"SPTNowPlayingPreviousTrackButton", &kPreviousKey, @"backward.fill");
     skipGlyph(host, @"SPTNowPlayingNextTrackButton", &kNextKey, @"forward.fill");

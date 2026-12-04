@@ -600,8 +600,7 @@ static NSString *const kShaderSource = @""
 "    texture2d<float> texCurrent [[texture(0)]],\n"
 "    texture2d<float> texNext [[texture(1)]],\n"
 "    sampler s [[sampler(0)]],\n"
-"    constant KawarpUniforms &u [[buffer(0)]],\n"
-"    constant float4 *ripples [[buffer(1)]]\n"
+"    constant KawarpUniforms &u [[buffer(0)]]\n"
 ") {\n"
 "    float2 uv = (in.texCoord - 0.5) / u.scale + 0.5;\n"
 "    uv = clamp(uv, 0.0, 1.0);\n"
@@ -620,22 +619,7 @@ static NSString *const kShaderSource = @""
 "        n2 * 0.65 + n4 * 0.35\n"
 "    ) * centerWeight;\n"
 "\n"
-"    float2 warpedUV = uv + warp * u.intensity;\n"
-"    // Taps: a ring spreads from each finger (x, y in the view's 0...1, its age in seconds, w 1 or 0 for none),\n"
-"    // pushing the picture outward as it passes and fading as it grows.\n"
-"    float2 here = in.texCoord * u.resolution;\n"
-"    float lift = 0.0;\n"
-"    for (int i = 0; i < 4; i++) {\n"
-"        float4 r = ripples[i];\n"
-"        if (r.w <= 0.0) continue;\n"
-"        float2 d = here - r.xy * u.resolution;\n"
-"        float len = length(d);\n"
-"        float x = (len / u.resolution.y - r.z * 0.55) / 0.06;\n"
-"        float ring = exp(-x * x) * exp(-r.z * 2.2) * r.w;\n"
-"        warpedUV += d / max(len, 0.0001) * ring * 0.035 * float2(u.resolution.y / u.resolution.x, 1.0);\n"
-"        lift += ring;\n"
-"    }\n"
-"    warpedUV = clamp(warpedUV, 0.0, 1.0);\n"
+"    float2 warpedUV = clamp(uv + warp * u.intensity, 0.0, 1.0);\n"
 "\n"
 "    float4 color1 = texCurrent.sample(s, warpedUV);\n"
 "    float4 color2 = texNext.sample(s, warpedUV);\n"
@@ -647,7 +631,6 @@ static NSString *const kShaderSource = @""
 "\n"
 "    float gray = dot(color.rgb, float3(0.299, 0.587, 0.114));\n"
 "    color.rgb = mix(float3(gray), color.rgb, u.saturation);\n"
-"    color.rgb *= 1.0 + min(lift, 1.5) * 0.18;\n"
 "\n"
 "    float2 pixelPos = floor(in.texCoord * u.resolution);\n"
 "    float noise = hash31(float3(pixelPos, floor(u.time * 60.0)));\n"
@@ -675,9 +658,10 @@ struct KawarpUniforms {
 - (void)tapAt:(CGPoint)point;
 @end
 
-// Taps: up to kRipples rings at once, each gone after kRippleLife; the warp's kick from one falls over kTapKickFall.
-enum { kRipples = 4 };
-static const CFTimeInterval kRippleLife = 1.6;
+// A tap plays a beat (owner: "like a song beat", no rings): it counts as one for kTapBeat, as the music's do (the warp
+// speeds up and zooms in, below), the warp swells by a kick that falls over kTapKickFall, and the picture moves for
+// kTapMoves even while the song is paused, until the zoom has settled.
+static const CFTimeInterval kTapBeat = 0.15, kTapMoves = 1.0;
 static const double kTapKickFall = 0.25;
 // Beats, as kawarp.js (better-lyrics' @kawarp/core wrapper) plays them: looked for every kBeatEvery seconds, a beat
 // sends the warp's speed toward kBeatSpeed times and the zoom up by kBeatZoom; both ease back once it passes. Its
@@ -690,8 +674,8 @@ static const double kSpeedEase = 0.05, kZoomEaseUp = 0.5, kZoomEaseDown = 0.12;
 // Kawarp draws a blurred 128-pixel cover, so half the screen's resolution each way looks the same at a quarter of
 // the pixels: 120 frames a second costs about half of what 60 did at full resolution.
 static const CGFloat kKawarpRenderScale = 0.5;
-// The warp's pace at Speed 1.0× and 60 fps, against kawarp.js's: the owner wanted it livelier.
-static const float kKawarpPace = 2;
+// The warp's pace at Speed 1.0× and 60 fps, against kawarp.js's: the owner wanted it livelier (2 was a bit fast).
+static const float kKawarpPace = 1.5;
 
 @implementation SGRKawarpView {
     CAMetalLayer *_metalLayer;
@@ -718,10 +702,7 @@ static const float kKawarpPace = 2;
     UIViewPropertyAnimator *_lyricsBlurAnimator;
     BOOL _lyricsRequested;
 
-    simd_float2 _rippleAt[kRipples];
-    CFTimeInterval _rippleBorn[kRipples];
-    NSUInteger _nextRipple;
-    CFTimeInterval _ripplesUntil;
+    CFTimeInterval _tapBeatUntil, _tapMovesUntil;
     float _tapKick;
     float _frameRate;   // what the link asks for now
 
@@ -1001,25 +982,25 @@ static const float kKawarpPace = 2;
             _bassRecent += (bass - _bassRecent) * (float)MIN(1, since / kBassMemory);
         }
     }
+    BOOL beat = _beat || now < _tapBeatUntil;
     if (_beatSpeed < 1) _beatSpeed = 1;
     double frames = dt * 60;   // kawarp.js eased per frame at 60
-    _beatSpeed += ((_beat ? kBeatSpeed : 1) - _beatSpeed) * (float)(1 - pow(1 - kSpeedEase, frames));
-    float target = _beat ? kBeatZoom : 0;
+    _beatSpeed += ((beat ? kBeatSpeed : 1) - _beatSpeed) * (float)(1 - pow(1 - kSpeedEase, frames));
+    float target = beat ? kBeatZoom : 0;
     double ease = target > _zoom ? kZoomEaseUp : kZoomEaseDown;
     _zoom += (target - _zoom) * (float)(1 - pow(1 - ease, frames));
 }
 
-// A finger down on the player: a ring from it and a kick to the warp, as a beat gives. It moves even while the
-// song is paused, until the ring is gone.
+// A finger down on the player: a beat, wherever it lands (kTapBeat), as strong as Player -> Tuning -> Kawarp tap beat
+// says (1x by default: as long as kTapBeat and a full swell; 0 none).
 - (void)tapAt:(CGPoint)point {
-    CGSize size = self.bounds.size;
-    if (size.width <= 0 || size.height <= 0 || _lyricsRequested || SGRReduceMotion()) return;
+    (void)point;
+    float strength = (float)SGInt(SGRKeyTuneTapBeat, 100) / 100.0f;
+    if (strength <= 0 || self.bounds.size.width <= 0 || _lyricsRequested || SGRReduceMotion()) return;
     CFTimeInterval now = CACurrentMediaTime();
-    NSUInteger i = _nextRipple++ % kRipples;
-    _rippleAt[i] = simd_make_float2((float)(point.x / size.width), (float)(point.y / size.height));
-    _rippleBorn[i] = now;
-    _ripplesUntil = now + kRippleLife;
-    _tapKick = 1;
+    _tapBeatUntil = now + kTapBeat * strength;
+    _tapMovesUntil = now + kTapMoves;
+    _tapKick = strength;
     [self updateMotion];
 }
 
@@ -1033,11 +1014,11 @@ static const float kKawarpPace = 2;
         if (wait > 0) [self performSelector:@selector(updateMotion) withObject:nil afterDelay:wait + 0.05 inModes:@[NSRunLoopCommonModes]];
     }
     BOOL playing = !SGPlayerState().isPaused;
-    NSTimeInterval rippling = _ripplesUntil - CACurrentMediaTime();
-    if (may && !playing && rippling > 0) {
-        [self performSelector:@selector(updateMotion) withObject:nil afterDelay:rippling + 0.05 inModes:@[NSRunLoopCommonModes]];
+    NSTimeInterval tapping = _tapMovesUntil - CACurrentMediaTime();
+    if (may && !playing && tapping > 0) {
+        [self performSelector:@selector(updateMotion) withObject:nil afterDelay:tapping + 0.05 inModes:@[NSRunLoopCommonModes]];
     }
-    [self setMoving:may && (playing || rippling > 0)];
+    [self setMoving:may && (playing || tapping > 0)];
 }
 
 - (void)setMoving:(BOOL)moving {
@@ -1075,10 +1056,10 @@ static const float kKawarpPace = 2;
 
     // Speed setting (default 100%), scaled by the frame rate asked for: the Speed slider's pace at 60, twice it at 120,
     // half at 30. By the rate asked for, not the frames that came, so a dropped frame does not stutter the warp.
-    // Still while paused, when only a tap's ring moves.
+    // Still while paused, but for a tap's beat.
     [self followBeats:now dt:dt];
     float speedMultiplier = kKawarpPace * (float)SGInt(SGRKeyKawarpSpeed, 100) / 100.0f * (_frameRate > 0 ? _frameRate : 60) / 60.0f;
-    if (!SGPlayerState().isPaused) _accumulatedTime += dt * speedMultiplier * fmaxf(1, _beatSpeed);
+    if (!SGPlayerState().isPaused || CACurrentMediaTime() < _tapMovesUntil) _accumulatedTime += dt * speedMultiplier * fmaxf(1, _beatSpeed);
 
     float baseIntensity = (float)SGInt(SGRKeyKawarpIntensity, 100) / 100.0f;
     _tapKick *= (float)exp(-dt / kTapKickFall);
@@ -1124,16 +1105,6 @@ static const float kKawarpPace = 2;
     u.blend = blend;
     u.resolution = simd_make_float2((float)self.bounds.size.width, (float)self.bounds.size.height);
     [enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
-
-    simd_float4 ripples[kRipples];
-    CFTimeInterval clock = CACurrentMediaTime();
-    for (int i = 0; i < kRipples; i++) {
-        double age = clock - _rippleBorn[i];
-        ripples[i] = _rippleBorn[i] > 0 && age < kRippleLife
-            ? simd_make_float4(_rippleAt[i].x, _rippleAt[i].y, (float)age, 1)
-            : simd_make_float4(0, 0, 0, 0);
-    }
-    [enc setFragmentBytes:ripples length:sizeof ripples atIndex:1];
 
     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
     [enc endEncoding];
