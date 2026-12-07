@@ -930,7 +930,8 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
 #endif
 
 - (void)reloadEngineTapped {
-    SGStemsReloadSpleeter();
+    // SGStemsReloadSpleeter();   // parked with Spleeter: it no longer touched what plays
+    SGStemsReloadSCNet();
     [self updateModelStatusUI];
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Runtime Reloaded"

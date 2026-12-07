@@ -23,7 +23,7 @@
 
 extern "C" {
 typedef void (*SCNetStemsCallback)(const float*, const float*, const float*, const float*, int32_t, int64_t, int64_t);
-int32_t SCNetWorkerStart(const char *modelPath, SCNetStemsCallback callback);
+int32_t SCNetWorkerStart(const char *modelPath, SCNetStemsCallback callback, void (*log)(const char *));
 void SCNetWorkerStop(void);
 void SCNetWorkerReset(int64_t generation);
 int32_t SCNetWorkerIsReady(void);
@@ -133,6 +133,21 @@ static void onStemsReceived(const float* drums, const float* bass, const float* 
     g_ring.end.store(startFrame + numFrames, std::memory_order_release);
 }
 
+// Worker threads (never the render thread): the worker's lines into Settings -> Device logs.
+static void onWorkerLog(const char *text) {
+    if (text) SGLogMessage([NSString stringWithUTF8String:text] ?: @"SCNet: (unreadable log line)");
+}
+
+// Stems on and the model downloaded: start the worker. The exchange lets only one caller start it, so the download's
+// notification and a toggle at the same moment cannot load the model twice.
+static void startWorkerIfReady(void) {
+    if (!g_enabled.load(std::memory_order_relaxed) || !SCNetModelManager.sharedManager.isModelReady) return;
+    NSURL *url = SCNetModelManager.sharedManager.modelURL;
+    if (!url || g_workerActive.exchange(true, std::memory_order_acq_rel)) return;
+    if (!SCNetWorkerStart(url.path.UTF8String, onStemsReceived, onWorkerLog))
+        SGLog(@"stems: SCNet needs iOS 18 or later; the sound stays the delayed original");
+}
+
 int scnet_engine_init(int sample_rate) {
     g_sampleRate = (sample_rate > 0) ? sample_rate : kModelRate;
     g_step = (double)g_sampleRate / kModelRate;
@@ -152,21 +167,16 @@ int scnet_engine_init(int sample_rate) {
     s_cur_other = 1.0f;
     s_stemsMixRatio = 0.0f;
 
-    // Listen for model download completion
-    [NSNotificationCenter.defaultCenter addObserverForName:SCNetModelStatusDidChangeNotification
-                                                    object:nil
-                                                     queue:nil
-                                                usingBlock:^(NSNotification * _Nonnull note) {
-        if (g_enabled.load(std::memory_order_relaxed) && SCNetModelManager.sharedManager.isModelReady) {
-            if (!g_workerActive.load(std::memory_order_relaxed)) {
-                NSURL *url = SCNetModelManager.sharedManager.modelURL;
-                if (url) {
-                    SCNetWorkerStart(url.path.UTF8String, onStemsReceived);
-                    g_workerActive.store(true, std::memory_order_relaxed);
-                }
-            }
-        }
-    }];
+    // Listen for model download completion. Once: init runs again on every output rate change.
+    static dispatch_once_t observing;
+    dispatch_once(&observing, ^{
+        [NSNotificationCenter.defaultCenter addObserverForName:SCNetModelStatusDidChangeNotification
+                                                        object:nil
+                                                         queue:nil
+                                                    usingBlock:^(NSNotification * _Nonnull note) {
+            startWorkerIfReady();
+        }];
+    });
 
     return 0;
 }
@@ -180,23 +190,18 @@ void scnet_engine_set_enabled(bool enabled) {
     if (enabled != g_enabled.load(std::memory_order_relaxed)) g_resetRequested.store(true, std::memory_order_release);
     g_enabled.store(enabled, std::memory_order_relaxed);
     if (enabled) {
-        if (SCNetModelManager.sharedManager.isModelReady) {
-            if (!g_workerActive.load(std::memory_order_relaxed)) {
-                NSURL *url = SCNetModelManager.sharedManager.modelURL;
-                if (url) {
-                    SCNetWorkerStart(url.path.UTF8String, onStemsReceived);
-                    g_workerActive.store(true, std::memory_order_relaxed);
-                }
-            }
-        } else {
-            [SCNetModelManager.sharedManager startDownloadIfNeeded];
-        }
-    } else {
-        if (g_workerActive.load(std::memory_order_relaxed)) {
-            SCNetWorkerStop();
-            g_workerActive.store(false, std::memory_order_relaxed);
-        }
+        if (SCNetModelManager.sharedManager.isModelReady) startWorkerIfReady();
+        else [SCNetModelManager.sharedManager startDownloadIfNeeded];
+    } else if (g_workerActive.exchange(false, std::memory_order_acq_rel)) {
+        SCNetWorkerStop();
     }
+}
+
+// The Stems page's Reload Runtime: the worker reloads the installed model and the delayed timeline starts over.
+void scnet_engine_reload(void) {
+    if (g_workerActive.exchange(false, std::memory_order_acq_rel)) SCNetWorkerStop();
+    g_resetRequested.store(true, std::memory_order_release);
+    if (g_enabled.load(std::memory_order_relaxed)) scnet_engine_set_enabled(true);
 }
 
 bool scnet_engine_is_enabled(void) {

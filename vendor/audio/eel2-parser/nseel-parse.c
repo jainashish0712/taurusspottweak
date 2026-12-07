@@ -3,6 +3,7 @@
    spoti.pw's own code (../README.md). */
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "ns-eel-int.h"
 
 int nseellex(opcodeRec **output, YYLTYPE *location, compileContext *context);
@@ -213,12 +214,20 @@ static opcodeRec *assignment(Parser *p) {
     opcodeRec *target;
     if (p->token == STRING_IDENTIFIER) {
         target = p->value;
+        YYLTYPE at = p->location;
         advance(p);
         if (p->token == '=' || p->token == TOKEN_ADD_OP) {
             const char *function = p->token == '=' ? "strcpy" : "strcat";
             advance(p);
             opcodeRec *source = ifElse(p);
-            return p->failed ? NULL : nseel_createFunctionByName(p->context, function, 2, target, source, NULL);
+            if (p->failed) return NULL;
+            opcodeRec *call = nseel_createFunctionByName(p->context, function, 2, target, source, NULL);
+            /* Without a string library (the host registers none) this fails: report it here, not at line 1. */
+            if (!call) {
+                snprintf(p->context->last_error_string, sizeof p->context->last_error_string, "'%s' undefined", function);
+                return fail(p, &at);
+            }
+            return call;
         }
     } else {
         target = primary(p, &assignable);

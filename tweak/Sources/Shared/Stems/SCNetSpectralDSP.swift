@@ -41,11 +41,13 @@ public final class SCNetSpectralDSP: @unchecked Sendable {
         self.forwardSetup = forward
         self.inverseSetup = inverse
 
-        // Periodic Hann window: 0.5 * (1 - cos(2 * pi * n / N))
+        // Rectangular window (all ones): SCNet calls torch.stft and torch.istft without a window, so these are the only
+        // spectra its network was trained on. The periodic Hann window used before fed it spectra it never saw.
         let nFft = Float(Self.fftSize)
-        self.window = (0..<Self.fftSize).map { n in
-            0.5 * (1.0 - cos(2.0 * Float.pi * Float(n) / nFft))
-        }
+        // self.window = (0..<Self.fftSize).map { n in
+        //     0.5 * (1.0 - cos(2.0 * Float.pi * Float(n) / nFft))
+        // }
+        self.window = [Float](repeating: 1, count: Self.fftSize)
 
         // Forward normalization for PyTorch normalized=True: 1 / sqrt(N)
         self.normScale = 1.0 / sqrt(nFft)
@@ -121,17 +123,36 @@ public final class SCNetSpectralDSP: @unchecked Sendable {
         return true
     }
 
+    /// SCNet's forward() standardises the whole spectrogram, (x - mean) / (1e-5 + std), before its network and
+    /// multiplies by std and adds mean after it. The Core ML model is only the network, so this does the first step in
+    /// place and returns mean and std for decode. std is torch's (unbiased).
+    public func standardize(_ spectrum: UnsafeMutableBufferPointer<Float>) -> (mean: Float, std: Float) {
+        guard let base = spectrum.baseAddress, spectrum.count > 1 else { return (0, 0) }
+        let n = vDSP_Length(spectrum.count)
+        var mean: Float = 0, meanSquare: Float = 0
+        vDSP_meanv(base, 1, &mean, n)
+        vDSP_measqv(base, 1, &meanSquare, n)
+        let variance = max(0, meanSquare - mean * mean) * Float(spectrum.count) / Float(spectrum.count - 1)
+        let std = variance.squareRoot()
+        var scale = 1 / (1e-5 + std)
+        var shift = -mean * scale
+        vDSP_vsmsa(base, 1, &scale, &shift, base, 1, n)
+        return (mean, std)
+    }
+
     /// Decodes stem from output tensor [1, 16, 2049, 476] for a specific source index (0..3)
     /// sourceIndex: 0 = Drums, 1 = Bass, 2 = Other, 3 = Vocals
+    /// strides: the output's channel, bin and frame strides, in elements (Core ML may pad its rows).
+    /// mean, std: from standardize() on this window's input.
     /// Returns interleaved stereo PCM [L0, R0, L1, R1, ...] of length chunkSamples * 2
-    public func decode(sourceIndex: Int, from tensor: UnsafeBufferPointer<Float>) -> [Float] {
+    public func decode(sourceIndex: Int, from tensor: UnsafeBufferPointer<Float>, strides: [Int], mean: Float, std: Float) -> [Float] {
         var outputStereo = [Float](repeating: 0, count: Self.chunkSamples * 2)
-        guard sourceIndex >= 0 && sourceIndex < 4 else { return outputStereo }
+        guard sourceIndex >= 0 && sourceIndex < 4, strides.count == 3 else { return outputStereo }
 
-        let strideSource = 4 * Self.freqBins * Self.timeFrames
-        let strideChannel = Self.freqBins * Self.timeFrames
-        let strideBin = Self.timeFrames
-        let sourceBase = sourceIndex * strideSource
+        let strideChannel = strides[0]
+        let strideBin = strides[1]
+        let strideFrame = strides[2]
+        let sourceBase = sourceIndex * 4 * strideChannel
 
         // Inverse scaling: sqrt(N) / N = 1 / sqrt(N) = normScale
         let ifftScale = normScale
@@ -146,11 +167,11 @@ public final class SCNetSpectralDSP: @unchecked Sendable {
             for frame in 0..<Self.timeFrames {
                 // Populate bins
                 for bin in 0..<Self.freqBins {
-                    let posReal = chBase + (bin * strideBin) + frame
-                    let posImag = imagChBase + (bin * strideBin) + frame
+                    let posReal = chBase + (bin * strideBin) + frame * strideFrame
+                    let posImag = imagChBase + (bin * strideBin) + frame * strideFrame
 
-                    realBuffer[bin] = tensor[posReal]
-                    imagBuffer[bin] = tensor[posImag]
+                    realBuffer[bin] = tensor[posReal] * std + mean
+                    imagBuffer[bin] = tensor[posImag] * std + mean
 
                     // Conjugate symmetry for negative frequencies
                     if bin > 0 && bin < Self.freqBins - 1 {

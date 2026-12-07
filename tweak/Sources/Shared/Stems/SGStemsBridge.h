@@ -28,6 +28,7 @@ BOOL SGStemsIsEnabled(void);
 BOOL SGStemsIsSpleeterReady(void);
 BOOL SGStemsIsSCNetReady(void);
 void SGStemsReloadSpleeter(void);
+void SGStemsReloadSCNet(void);
 
 // Stem levels are linear multipliers [0.0, 2.0], where 1.0 = original volume
 void SGStemsSetStemLevels(float vocals, float drums, float bass, float other);

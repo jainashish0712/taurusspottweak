@@ -24,6 +24,9 @@ public typealias SCNetWriteCallback = @convention(c) (
     Int64                  // generation the frames belong to (SCNetWorkerReset's)
 ) -> Void
 
+// SGLog on the C side: NSLog alone never reaches the app's Settings -> Device logs.
+public typealias SCNetLogCallback = @convention(c) (UnsafePointer<CChar>?) -> Void
+
 @available(iOS 18.0, macOS 27.0, *)
 private final class SCNetWorkerSession: @unchecked Sendable {
     static let shared = SCNetWorkerSession()
@@ -37,6 +40,9 @@ private final class SCNetWorkerSession: @unchecked Sendable {
     private let inputLock = NSLock()
 
     private var writeCallback: SCNetWriteCallback?
+    private var logCallback: SCNetLogCallback?
+    private var runsLogged = 0                                // the first runs' times are logged, then only slow ones
+    private var startToken = 0                                // bumped by start(): a load from an earlier one is stale
 
     private let windowSize = SCNetSpectralDSP.chunkSamples   // 486,400 frames (~11.0 s), fixed by the model
     private let hopSize = 176_400                            // 4 s emitted per run
@@ -54,10 +60,22 @@ private final class SCNetWorkerSession: @unchecked Sendable {
     // Worker only: the last run's frames after its emitted ones, per stem [drums, bass, other, vocals].
     private var prevTails: [[Float]] = []
 
-    func start(modelPath: String, callback: @escaping SCNetWriteCallback) {
+    private func log(_ text: String) {
+        if let logCallback { text.withCString { logCallback($0) } } else { NSLog("[spotifyglass] %@", text) }
+    }
+
+    func start(modelPath: String, callback: @escaping SCNetWriteCallback, log: SCNetLogCallback?) {
         self.writeCallback = callback
+        self.logCallback = log
         self.modelPath = modelPath
         self.isRunning = true
+        runsLogged = 0
+        startToken += 1
+        let token = startToken
+        inputLock.lock()
+        // The window plus what arrives during a run that keeps up, so the render thread's appends do not reallocate.
+        history.reserveCapacity((windowSize + 2 * hopSize) * 2)
+        inputLock.unlock()
 
         Task.detached(priority: .userInitiated) { [weak self] in
             guard let self = self else { return }
@@ -65,12 +83,14 @@ private final class SCNetWorkerSession: @unchecked Sendable {
                 let url = URL(fileURLWithPath: modelPath)
                 let sep = try await SCNetSeparator(modelURL: url)
                 try await sep.warmUp()
+                // Stems turned off (or reloaded) while this loaded: let it go rather than hold a second model.
+                guard self.isRunning, self.startToken == token else { return }
                 self.separator = sep
                 self.isModelReady = true
                 self.queue.async { self.runNext() }
             } catch {
-                NSLog("[spotifyglass] SCNet failed to initialize: %@", String(describing: error))
-                self.isModelReady = false
+                self.log("SCNet failed to initialize: \(error)")
+                if self.startToken == token { self.isModelReady = false }
             }
         }
     }
@@ -126,6 +146,8 @@ private final class SCNetWorkerSession: @unchecked Sendable {
     // Worker queue.
     private func runNext() {
         guard isRunning, isModelReady, let separator = separator else { return }
+        // Allocated before the lock: the render thread waits on inputLock, so only the copy happens under it.
+        var chunk = [Float](repeating: 0, count: windowSize * 2)
 
         inputLock.lock()
         if busy {
@@ -139,6 +161,12 @@ private final class SCNetWorkerSession: @unchecked Sendable {
             nextRun = firstUsable
             tailRun = 0
         }
+        // Runs slower than hopSize: go to the newest due window rather than fall further behind every run (its
+        // stems would come after their frames were played, and the history would grow without end).
+        let newest = (received - futureSize) / hopSize
+        if nextRun < newest {
+            nextRun = newest
+        }
         let end = futureSize + nextRun * hopSize
         guard received >= end else {
             inputLock.unlock()
@@ -146,7 +174,6 @@ private final class SCNetWorkerSession: @unchecked Sendable {
         }
         let start = end - windowSize
         let copyFrom = max(start, historyStart)
-        var chunk = [Float](repeating: 0, count: windowSize * 2)
         chunk.replaceSubrange((copyFrom - start) * 2..<windowSize * 2,
                               with: history[(copyFrom - historyStart) * 2..<(end - historyStart) * 2])
         let run = nextRun
@@ -166,11 +193,15 @@ private final class SCNetWorkerSession: @unchecked Sendable {
             let began = Date()
             do {
                 let stems = try await separator.separate(stereoPcm: chunk)
-                NSLog("[spotifyglass] SCNet run %ld took %.2f s (limit %.2f s)", run, Date().timeIntervalSince(began),
-                      Double(self.hopSize) / 44100.0)
+                let took = Date().timeIntervalSince(began), limit = Double(self.hopSize) / 44100.0
+                // Every run would fill the app's log (it keeps 256 KB) within hours: the first three, then slow ones.
+                if self.runsLogged < 3 || took > limit {
+                    self.runsLogged += 1
+                    self.log(String(format: "SCNet run %ld took %.2f s (limit %.2f s)", run, took, limit))
+                }
                 self.emit(stems: stems, run: run, end: end, generation: runGeneration, crossfade: crossfade)
             } catch {
-                NSLog("[spotifyglass] SCNet inference error: %@", String(describing: error))
+                self.log("SCNet inference error: \(error)")
             }
             self.inputLock.lock()
             if runGeneration == self.generation && self.nextRun == run { self.nextRun = run + 1 }
@@ -228,10 +259,11 @@ private final class SCNetWorkerSession: @unchecked Sendable {
 
 // C-compatible bridge exports
 @_cdecl("SCNetWorkerStart")
-public func scnetWorkerStart(_ modelPath: UnsafePointer<CChar>?, _ callback: SCNetWriteCallback?) -> Int32 {
+public func scnetWorkerStart(_ modelPath: UnsafePointer<CChar>?, _ callback: SCNetWriteCallback?,
+                             _ log: SCNetLogCallback?) -> Int32 {
     guard #available(iOS 18.0, macOS 27.0, *), let modelPath, let callback else { return 0 }
     let path = String(cString: modelPath)
-    SCNetWorkerSession.shared.start(modelPath: path, callback: callback)
+    SCNetWorkerSession.shared.start(modelPath: path, callback: callback, log: log)
     return 1
 }
 

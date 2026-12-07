@@ -305,6 +305,10 @@ void SGStemsReloadSpleeter(void) {
     spleeter_engine_reload();
 }
 
+void SGStemsReloadSCNet(void) {
+    scnet_engine_reload();
+}
+
 void SGStemsSetStemLevels(float vocals, float drums, float bass, float other) {
     vocals = std::max(0.0f, std::min(2.0f, vocals));
     drums = std::max(0.0f, std::min(2.0f, drums));

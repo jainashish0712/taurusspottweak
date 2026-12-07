@@ -20,6 +20,7 @@ void scnet_engine_release(void);
 void scnet_engine_set_enabled(bool enabled);
 bool scnet_engine_is_enabled(void);
 bool scnet_engine_is_ready(void);
+void scnet_engine_reload(void);
 
 // Real-time Stem Faders (0.0 to 2.0, 1.0 = 100%)
 void scnet_engine_set_stem_levels(float vocals, float drums, float bass, float other);

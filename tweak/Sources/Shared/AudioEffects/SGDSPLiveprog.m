@@ -376,7 +376,7 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, const char *scr
     static const char *markers[SectionCount] = {"@init", "@slider", "@block", "@sample"};
     const char *starts[SectionCount] = {0}, *ends[SectionCount] = {0};
     int lines[SectionCount] = {0};
-    int current = -1, number = 0;
+    int current = -1, number = 0, preCodeLine = 0;
     const char *preCodeStart = NULL, *preCodeEnd = NULL;
     bool sectionSeen = false, inComment = false;
 
@@ -415,7 +415,7 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, const char *scr
         if (*text == '@') {
             sectionSeen = true;
             if (current >= 0) ends[current] = line;
-            else if (preCodeStart) preCodeEnd = line;
+            else if (preCodeStart && !preCodeEnd) preCodeEnd = line; // the first marker, not one after an unknown section
             current = -1;
             for (int s = 0; s < SectionCount; s++) {
                 size_t length = strlen(markers[s]);
@@ -425,8 +425,10 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, const char *scr
                 starts[current] = *end ? end + 1 : end;
                 lines[current] = number;
             }
-        } else if (current < 0 && !preCodeStart && hasCode(text, end) && !isSliderOrHeader(text, end)) {
+        } else if (!sectionSeen && !preCodeStart && hasCode(text, end) && !isSliderOrHeader(text, end)) {
+            // Only before the first marker: the inside of an unknown section (@gfx) at the end is not @init's code.
             preCodeStart = text; // not line: it may start inside a comment that ended earlier on it
+            preCodeLine = number;
         }
         line = *end ? end + 1 : end;
     }
@@ -434,7 +436,8 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, const char *scr
     else if (preCodeStart && !preCodeEnd) preCodeEnd = script + strlen(script);
 
     // If no sections were marked at all, the entire script is the @sample block
-    if (!starts[SectionInit] && !starts[SectionSlider] && !starts[SectionBlock] && !starts[SectionSample]) {
+    bool marked = starts[SectionInit] || starts[SectionSlider] || starts[SectionBlock] || starts[SectionSample];
+    if (!marked) {
         starts[SectionSample] = script;
         ends[SectionSample] = script + strlen(script);
         lines[SectionSample] = 1;
@@ -455,25 +458,28 @@ static bool compile(SGDSPLiveprog *liveprog, const char *script, const char *scr
     }
 
     for (int s = 0; s < SectionCount; s++) {
-        if (!starts[s] || !hasCode(starts[s], ends[s])) continue;
-        size_t length = (size_t)(ends[s] - starts[s]);
-        size_t preLen = (s == SectionInit && preCodeStart && preCodeEnd > preCodeStart) ? (size_t)(preCodeEnd - preCodeStart) : 0;
-        char *code = malloc(preLen + length + 2);
+        // Code before the first section runs at the start of @init, also when @init is empty or missing.
+        bool pre = s == SectionInit && marked && preCodeStart && hasCode(preCodeStart, preCodeEnd);
+        bool own = starts[s] && hasCode(starts[s], ends[s]);
+        if (!pre && !own) continue;
+        size_t preLen = pre ? (size_t)(preCodeEnd - preCodeStart) : 0, length = own ? (size_t)(ends[s] - starts[s]) : 0;
+        // Newlines stand in for the lines from the first marker to @init's, so an error reports the script's own line.
+        size_t gap = 0;
+        if (pre && own) {
+            for (const char *c = preCodeEnd; c < starts[s]; c++) gap += *c == '\n';
+        }
+        char *code = malloc(preLen + gap + length + 1);
         if (!code) {
             copyError(error, errorSize, "Not enough memory for the script");
             return false;
         }
-        if (preLen) {
-            memcpy(code, preCodeStart, preLen);
-            code[preLen] = '\n';
-            memcpy(code + preLen + 1, starts[s], length);
-            code[preLen + 1 + length] = 0;
-        } else {
-            memcpy(code, starts[s], length);
-            code[length] = 0;
-        }
+        if (preLen) memcpy(code, preCodeStart, preLen);
+        memset(code + preLen, '\n', gap);
+        if (length) memcpy(code + preLen + gap, starts[s], length);
+        code[preLen + gap + length] = 0;
 
-        liveprog->code[s] = NSEEL_code_compile_ex(liveprog->vm, code, lines[s], NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
+        int lineOffset = pre ? preCodeLine - 1 : lines[s];
+        liveprog->code[s] = NSEEL_code_compile_ex(liveprog->vm, code, lineOffset, NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS);
         free(code);
         if (!liveprog->code[s]) {
             const char *message = NSEEL_code_getcodeerror(liveprog->vm);
