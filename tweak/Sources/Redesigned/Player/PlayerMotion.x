@@ -739,13 +739,22 @@ static void videoSurface(id unit, BOOL attached) {
 // A skip on screen leaves the last clip a moment for the next one's to cross over, and the same track
 // walked again (its Canvas came late) keeps its clip until the new one does. Otherwise the clip goes: at
 // once where it cannot be seen, with a fade for Spotify's video, and under Reduce Motion or Low Power Mode.
+// The song whose Canvas (or moving cover) a background picked while it played put away; nil for none.
+static NSString *sg_putAway;
+
 static BOOL beginTrack(NSString *track) {
     sg_track = track;
     sg_begun++;
+    if (![track isEqualToString:sg_putAway]) sg_putAway = nil;   // put away for that song only
     BOOL blurLyrics = SGRPlayerLyricsOpen() && lyricsBlurEnabledForTrack(track);
     [sg_motion setBlurred:blurLyrics animated:sg_motion.window != nil];
-    // Any background: a song with a Canvas or a moving cover shows it, one without keeps the chosen background.
-    BOOL wanted = !videoShowing() && motionAllowed();
+    // A song with a Canvas or moving cover shows it over whichever background is chosen; a song without one shows
+    // the background. A background picked while a song plays puts its clip away for that song
+    // (SGRPlayerMenuSetBackground); the next song with one shows it again.
+    // (Only Animated showing clips, tried on 2026-12-08, lost the Canvas for whoever keeps Kawarp or Pleasures.)
+    // BOOL wanted = !videoShowing() && motionAllowed();
+    // BOOL wanted = !videoShowing() && motionAllowed() && SGRPlayerBackground() == SGRPlayerBackgroundAnimated;
+    BOOL wanted = !videoShowing() && motionAllowed() && !sg_putAway;
     if (wanted && [track isEqualToString:sg_shown]) return YES;
     if (!wanted || !seen(sg_motion)) {
         clear(YES);
@@ -771,13 +780,23 @@ void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind) {
         return;
     }
     SGRPlayerBackgroundKind current = SGRPlayerBackground();
-    if (kind == current) return;
+    // Any pick but Animated puts the playing song's clip away for that song, the background already chosen too (so
+    // tapping it shows it in place of the Canvas); Animated brings the clip back.
+    NSString *putAway = kind == SGRPlayerBackgroundAnimated ? nil : sg_track;
+    BOOL clipChanged = putAway != sg_putAway && ![putAway isEqualToString:sg_putAway];
+    sg_putAway = putAway;
+    // if (kind == current) return;
+    if (kind == current) {
+        if (clipChanged) restartAnimatedArtwork();
+        return;
+    }
 
     SGSetInt(SGRKeyPlayerBackground, kind);
     SGRArtworkField *field = SGRPlayerField();
     SGRPlayerApplyBackgroundToField(field, kind);
     [field refreshStyleAnimated:YES];
-    if (current == SGRPlayerBackgroundAnimated || kind == SGRPlayerBackgroundAnimated) restartAnimatedArtwork();
+    // if (current == SGRPlayerBackgroundAnimated || kind == SGRPlayerBackgroundAnimated) restartAnimatedArtwork();
+    if (clipChanged) restartAnimatedArtwork();
     SGRPlayerVisualiserUpdate();
     SGRPlayerKawarpUpdate();
     SGRPlayerPleasuresUpdate();

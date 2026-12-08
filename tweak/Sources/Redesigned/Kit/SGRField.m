@@ -116,6 +116,7 @@ static const CGFloat kLyricsBlur = 0.3;
     _backdrop.hidden = YES;
     [self.layer addSublayer:_backdrop];
     _backdropOpacity = _fillOpacity = _fluidOpacity = 1;
+    _fillReach = 0.625;
 
     _fillBackground = [CALayer layer];
     _fillBackground.actions = noActions();
@@ -182,7 +183,8 @@ static const CGFloat kLyricsBlur = 0.3;
     _black.frame = painted;
     _black.locations = @[@(MIN(1, from / total)), @(MIN(1, to / total))];
     _backdrop.frame = CGRectMake(0, 0, bounds.size.width, [self backdropHeightNow]);
-    CGFloat fillHeight = MIN(bounds.size.height, round(windowHeight(self) * 0.625));
+    // CGFloat fillHeight = MIN(bounds.size.height, round(windowHeight(self) * 0.625));
+    CGFloat fillHeight = MIN(bounds.size.height, round(windowHeight(self) * _fillReach));
     _fillBackground.frame = painted;
     _fill.frame = CGRectMake(0, 0, bounds.size.width, fillHeight);
     _fillMask.frame = _fill.bounds;
@@ -294,6 +296,13 @@ static const CGFloat kLyricsBlur = 0.3;
 - (void)setBackdropOpacity:(CGFloat)opacity {
     _backdropOpacity = MIN(1, MAX(0, opacity));
     _backdrop.opacity = (float)_backdropOpacity;
+}
+
+- (void)setFillReach:(CGFloat)reach {
+    reach = MIN(1, MAX(0.3, reach));
+    if (reach == _fillReach) return;
+    _fillReach = reach;
+    [self setNeedsLayout];
 }
 
 - (void)setFillOpacity:(CGFloat)opacity {

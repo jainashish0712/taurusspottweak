@@ -60,6 +60,7 @@ NSArray<NSString *> *SGRKawarpFrameRates(void);
 #define SGRKeyTuneControlsInset @"spotifyglass.tuning.controlsInset"
 #define SGRKeyTuneFullscreenHold @"spotifyglass.tuning.fullscreenHold"
 #define SGRKeyTuneStemsEngine @"spotifyglass.tuning.stemsEngine"
+#define SGRKeyTuneFillHeight @"spotifyglass.tuning.fillHeight"   // % of the screen the Fill cover reaches
 extern NSNotificationName const SGRPlayerBlurOpacityDidChangeNotification;
 void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackgroundKind kind);
 

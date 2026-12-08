@@ -9,8 +9,9 @@
 // the hopSize frames that end futureSize before the newest frame, so each emitted frame has at least futureSize of
 // context after it. Run k's window ends at absolute frame futureSize + k * hopSize and it emits
 // [(k - 1) * hopSize, k * hopSize). Its last futureSize frames crossfade into the next run's first ones.
-// Frames before the first pushed frame are zeros. SCNetEngine.mm plays everything kDelayFrames late, so a run has
-// kDelayFrames - hopSize - futureSize to finish.
+// Frames before the first pushed frame are zeros. SCNetEngine.mm plays the stems kDelaySeconds behind the newest frame
+// pushed (it reads that far ahead of what plays, or in its fallback plays everything that late), so a run has
+// kDelaySeconds - hopSize - futureSize to finish. While its read-ahead builds the lead, frames come up to twice as fast.
 
 import Foundation
 
@@ -73,8 +74,10 @@ private final class SCNetWorkerSession: @unchecked Sendable {
         startToken += 1
         let token = startToken
         inputLock.lock()
-        // The window plus what arrives during a run that keeps up, so the render thread's appends do not reallocate.
-        history.reserveCapacity((windowSize + 2 * hopSize) * 2)
+        // The window plus what arrives during a run that keeps up, so the render thread's appends do not reallocate;
+        // two hops more for the read-ahead's lead building, when frames come twice as fast.
+        // history.reserveCapacity((windowSize + 2 * hopSize) * 2)
+        history.reserveCapacity((windowSize + 4 * hopSize) * 2)
         inputLock.unlock()
 
         Task.detached(priority: .userInitiated) { [weak self] in

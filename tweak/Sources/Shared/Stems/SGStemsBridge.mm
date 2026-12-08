@@ -378,7 +378,11 @@ int SGStemsGetSeparationMode(void) {
 
 @interface SGStemsTrackWatcher : NSObject <SGPlayerStateObserver>
 @property (nonatomic, copy) NSString *lastTrackURI;
+@property (nonatomic, strong) SPTPlayerState *lastState;
 @end
+
+// A track change this close to the last song's end is that song ending into the next, not a skip.
+static const double kSongEndSlack = 3.0;
 
 @implementation SGStemsTrackWatcher
 - (instancetype)init {
@@ -403,13 +407,21 @@ int SGStemsGetSeparationMode(void) {
 }
 
 - (void)playerStateDidChange:(SPTPlayerState *)state {
+    scnet_engine_set_paused(state.isPaused);
     NSString *uri = SGURIString(state.track.URI);
     if (self.lastTrackURI && uri && ![self.lastTrackURI isEqualToString:uri]) {
         // spleeter_engine_clear();
         // separator_clear();
-        scnet_engine_clear();
+        // scnet_engine_clear();   // on every change: cut the last ~9 s of each song that ended into the next
+        // A song that played to its end runs on into the next in one timeline: its last seconds, still in the lead
+        // (or the delay), are heard and the stems carry on. A skip or a new pick starts afresh. The last state's
+        // position runs on from its timestamp, so it is where that song would be now.
+        SPTPlayerState *last = self.lastState;
+        BOOL ended = last && !last.isPaused && last.duration > 0 && last.duration - last.position < kSongEndSlack;
+        if (!ended) scnet_engine_clear();
     }
     self.lastTrackURI = uri;
+    self.lastState = state;
 }
 @end
 
@@ -421,6 +433,8 @@ __attribute__((used, constructor)) static void SGStemsAutoRegister(void) {
     // Future scope, parked: the Spleeter model is no longer used. SCNet downloads its model when stems are turned on.
     // [[SGSpleeterModelManager sharedManager] startDownloadIfNeeded];
     SGAudioPipelineRegister(SGAudioStageStems, SGStemsGetAudioProcessor());
+    // The stems over Spotify's own sound, ahead of what plays (SCNetEngine.mm); the output stage is the fallback.
+    SGAudioPipelineSetReadAheadProcessor(scnet_engine_read_ahead);
     s_stemsTrackWatcher = [[SGStemsTrackWatcher alloc] init];
     SGAddPlayerStateObserver(s_stemsTrackWatcher);
     SGLog(@"stems: stage registered with audio pipeline");

@@ -10,7 +10,9 @@
 //      quarter-size mipmap (the script blurred at half size; the glow is soft enough to look the same);
 //   3. the scene and the glow onto the screen (the script's composite: additive glow on a 1 - e^-x curve).
 // Unlike the script, lines are pushed by time, not by frame (42 a second at Speed 100 %, the script's 0.7 a frame at
-// 60), and slide between pushes, so 60 and 120 frames a second move at the same speed and 120 looks like 120.
+// 60), so 60 and 120 frames a second move at the same speed. As in the script the lines stay where they are and only
+// their shapes pass back; between pushes each eases toward the shape it takes at the next one, so 120 looks like 120.
+// (They used to slide back a line's depth between pushes, which kept them drifting up the screen in a steady sound.)
 //
 // It moves while it is in a window, Spotify is in front, the player is not opening or closing, Low Power Mode is off
 // and the song plays: 120 frames a second with Smooth on (the default; it needs highfpslib in the same build to get past
@@ -169,7 +171,7 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     float _pShape[kPoints];
     int _lines, _newest;
     simd_float3 _colour;      // the cover's, before the palette's ramp
-    double _sincePush;        // in lines, 0 ... 1: how far the lines have slid since the last push
+    double _sincePush;        // 0 ... 1: how far it is from the last push to the next
     float _kick, _bassRecent;
     simd_float3 _palette[kMostLines];
 
@@ -538,8 +540,9 @@ static UIColor *vividColour(UIImage *image) {
     [enc setVertexBuffer:buffer offset:0 atIndex:0];
     for (int i = 0; i < _lines; i++) {
         if (!lineFloats[i]) continue;
-        // The oldest fades out as it slides behind the horizon, so it leaves rather than vanishes.
-        simd_float3 colour = _palette[i] * (i == 0 ? (float)(1 - _sincePush) : 1.0f);
+        // The lines no longer slide, so the oldest no longer fades out behind the horizon.
+        // simd_float3 colour = _palette[i] * (i == 0 ? (float)(1 - _sincePush) : 1.0f);
+        simd_float3 colour = _palette[i];
         [enc setFragmentBytes:&colour length:sizeof colour atIndex:0];
         [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:lineStart[i] / 3 vertexCount:lineFloats[i] / 3];
     }
@@ -594,8 +597,8 @@ static UIColor *vividColour(UIImage *image) {
 }
 
 // The script's perspective: lines from the horizon (back) to the front, smaller and closer together toward the back,
-// the whole turned kRotation about the middle. Line i of the palette is the i-th oldest; positions slide back by
-// the share of a line since the last push, and the oldest fades out as it slides past the back.
+// the whole turned kRotation about the middle. Line i of the palette is the i-th oldest. Positions are fixed, as the
+// script's; a line's shape eases toward the newer line's by the share of the way to the next push.
 - (void)buildLines:(float *)out width:(float)width height:(float)height starts:(size_t *)starts counts:(size_t *)counts {
     const float cosR = cosf(kRotation), sinR = sinf(kRotation);
     const float size = fmaxf(fabsf(width * cosR) + fabsf(height * sinR), fabsf(width * sinR) + fabsf(height * cosR)) * 1.15f;
@@ -609,12 +612,16 @@ static UIColor *vividColour(UIImage *image) {
     for (int i = _lines - 1; i >= 0; i--) {
         // i = _lines - 1 is the newest (front), 0 the oldest (back).
         const float *line = _history[(_newest + 1 + i) % _lines];
-        float p = 1 - ((float)i - slide) / (_lines - 1);
+        // The shape this line takes at the next push: the newer line's. The newest holds its own until then.
+        const float *next = i < _lines - 1 ? _history[(_newest + 2 + i) % _lines] : line;
+        // float p = 1 - ((float)i - slide) / (_lines - 1);   // slid the lines themselves: drift up in a steady sound
+        float p = 1 - (float)i / (_lines - 1);
         float z = 1 + p * kDepth, scale = 1 / z, y = A + B / z;
         float lw = size * scale * 1.5f, margin = (size - lw) * 0.5f, amp = 200 * scale * unit;
         float thickness = fmaxf(1, (8 * scale + _kick * 3) * unit) / 2;
         for (int j = 0; j < kPoints; j++) {
-            float rx = margin + (float)j / (kPoints - 1) * lw + offset, ry = y - line[j] * amp + offset;
+            float level = line[j] + (next[j] - line[j]) * slide;
+            float rx = margin + (float)j / (kPoints - 1) * lw + offset, ry = y - level * amp + offset;
             points[j] = simd_make_float2(rx * cosR - ry * sinR + cx, rx * sinR + ry * cosR + cy);
         }
         starts[i] = at;

@@ -148,7 +148,8 @@ static UIImage *sgr_emptyThumbImage(void) {
     return img;
 }
 
-static void stripSliderThumb(UISlider *slider) {
+// Parked: the stem volume sliders keep their thumb now, so they read as sliders and not as level bars.
+__attribute__((unused)) static void stripSliderThumb(UISlider *slider) {
     if (!slider) return;
     UIImage *empty = sgr_emptyThumbImage();
     [slider setThumbImage:empty forState:UIControlStateNormal];
@@ -477,6 +478,60 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
     ]];
     [self.contentStack addArrangedSubview:card];
 
+    // 4 volume sliders (Vocals, Drums, Bass, Other), right under the switch: what the page is opened for.
+    UILabel *slidersHeader = [self createSectionHeader:@"Stem Volume"];
+    slidersHeader.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.contentStack addArrangedSubview:slidersHeader];
+
+    UIView *vocalsCard = [self createStemSliderRow:@"Vocals"
+                                            symbol:@"mic.fill"
+                                             color:[UIColor systemRedColor]
+                                            slider:&_vocalsSlider
+                                             label:&_vocalsLabel
+                                             meter:&_vocalsMeter
+                                            action:@selector(vocalsSliderMoved:)];
+    [self.contentStack addArrangedSubview:vocalsCard];
+
+    UIView *drumsCard = [self createStemSliderRow:@"Drums & Transients"
+                                           symbol:@"waveform.path"
+                                            color:[UIColor systemOrangeColor]
+                                           slider:&_drumsSlider
+                                            label:&_drumsLabel
+                                            meter:&_drumsMeter
+                                           action:@selector(drumsSliderMoved:)];
+    [self.contentStack addArrangedSubview:drumsCard];
+
+    UIView *bassCard = [self createStemSliderRow:@"Bass"
+                                          symbol:@"guitars.fill"
+                                           color:[UIColor systemBlueColor]
+                                          slider:&_bassSlider
+                                           label:&_bassLabel
+                                           meter:&_bassMeter
+                                          action:@selector(bassSliderMoved:)];
+    [self.contentStack addArrangedSubview:bassCard];
+
+    UIView *otherCard = [self createStemSliderRow:@"Instruments / Other"
+                                           symbol:@"music.quarternote.3"
+                                            color:[UIColor systemPurpleColor]
+                                           slider:&_otherSlider
+                                            label:&_otherLabel
+                                            meter:&_otherMeter
+                                           action:@selector(otherSliderMoved:)];
+    [self.contentStack addArrangedSubview:otherCard];
+
+    // Reset button
+    UIButton *resetBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    resetBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [resetBtn setTitle:@"Reset Stems to 100%" forState:UIControlStateNormal];
+    resetBtn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    [resetBtn setTitleColor:SGRAccent() forState:UIControlStateNormal];
+    resetBtn.backgroundColor = SGRSolidGlassFill();
+    resetBtn.layer.cornerRadius = 14;
+    resetBtn.clipsToBounds = YES;
+    [resetBtn.heightAnchor constraintEqualToConstant:44].active = YES;
+    [resetBtn addTarget:self action:@selector(resetStemsTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.contentStack addArrangedSubview:resetBtn];
+
     // Neural Model Runtime & Management Card
     UILabel *modelHeader = [self createSectionHeader:@"Neural Model Runtime & Management"];
     modelHeader.translatesAutoresizingMaskIntoConstraints = NO;
@@ -572,72 +627,19 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
 
     [self.contentStack addArrangedSubview:modelCard];
 
-    // Presets Mode Picker
-    UILabel *modesHeader = [self createSectionHeader:@"Separation Mode"];
-    modesHeader.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.contentStack addArrangedSubview:modesHeader];
-
-    self.modePicker = [[UISegmentedControl alloc] initWithItems:@[@"Custom", @"Karaoke", @"Vocals", @"Drums", @"Bass", @"Backing"]];
-    self.modePicker.translatesAutoresizingMaskIntoConstraints = NO;
-    self.modePicker.selectedSegmentIndex = 0;
-    self.modePicker.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    [self.modePicker addTarget:self action:@selector(modePicked:) forControlEvents:UIControlEventValueChanged];
-    [self.modePicker.heightAnchor constraintEqualToConstant:32].active = YES;
-    [self.contentStack addArrangedSubview:self.modePicker];
-
-    // 4 Sliders (Vocals, Drums, Bass, Other)
-    UILabel *slidersHeader = [self createSectionHeader:@"Stem Balance"];
-    slidersHeader.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.contentStack addArrangedSubview:slidersHeader];
-
-    UIView *vocalsCard = [self createStemSliderRow:@"Vocals"
-                                            symbol:@"mic.fill"
-                                             color:[UIColor systemRedColor]
-                                            slider:&_vocalsSlider
-                                             label:&_vocalsLabel
-                                             meter:&_vocalsMeter
-                                            action:@selector(vocalsSliderMoved:)];
-    [self.contentStack addArrangedSubview:vocalsCard];
-
-    UIView *drumsCard = [self createStemSliderRow:@"Drums & Transients"
-                                           symbol:@"waveform.path"
-                                            color:[UIColor systemOrangeColor]
-                                           slider:&_drumsSlider
-                                            label:&_drumsLabel
-                                            meter:&_drumsMeter
-                                           action:@selector(drumsSliderMoved:)];
-    [self.contentStack addArrangedSubview:drumsCard];
-
-    UIView *bassCard = [self createStemSliderRow:@"Bass"
-                                          symbol:@"guitars.fill"
-                                           color:[UIColor systemBlueColor]
-                                          slider:&_bassSlider
-                                           label:&_bassLabel
-                                           meter:&_bassMeter
-                                          action:@selector(bassSliderMoved:)];
-    [self.contentStack addArrangedSubview:bassCard];
-
-    UIView *otherCard = [self createStemSliderRow:@"Instruments / Other"
-                                           symbol:@"music.quarternote.3"
-                                            color:[UIColor systemPurpleColor]
-                                           slider:&_otherSlider
-                                            label:&_otherLabel
-                                            meter:&_otherMeter
-                                           action:@selector(otherSliderMoved:)];
-    [self.contentStack addArrangedSubview:otherCard];
-
-    // Reset button
-    UIButton *resetBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    resetBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    [resetBtn setTitle:@"Reset Stems to 100%" forState:UIControlStateNormal];
-    resetBtn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    [resetBtn setTitleColor:SGRAccent() forState:UIControlStateNormal];
-    resetBtn.backgroundColor = SGRSolidGlassFill();
-    resetBtn.layer.cornerRadius = 14;
-    resetBtn.clipsToBounds = YES;
-    [resetBtn.heightAnchor constraintEqualToConstant:44].active = YES;
-    [resetBtn addTarget:self action:@selector(resetStemsTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.contentStack addArrangedSubview:resetBtn];
+    // Future scope, parked: the presets (Custom, Karaoke, Vocals, Drums, Bass, Backing) set the four sliders at once;
+    // the sliders are the volume control now. self.modePicker stays nil, so the lines that still set it do nothing.
+    // UILabel *modesHeader = [self createSectionHeader:@"Separation Mode"];
+    // modesHeader.translatesAutoresizingMaskIntoConstraints = NO;
+    // [self.contentStack addArrangedSubview:modesHeader];
+    //
+    // self.modePicker = [[UISegmentedControl alloc] initWithItems:@[@"Custom", @"Karaoke", @"Vocals", @"Drums", @"Bass", @"Backing"]];
+    // self.modePicker.translatesAutoresizingMaskIntoConstraints = NO;
+    // self.modePicker.selectedSegmentIndex = 0;
+    // self.modePicker.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    // [self.modePicker addTarget:self action:@selector(modePicked:) forControlEvents:UIControlEventValueChanged];
+    // [self.modePicker.heightAnchor constraintEqualToConstant:32].active = YES;
+    // [self.contentStack addArrangedSubview:self.modePicker];
 }
 
 - (UIView *)createStemSliderRow:(NSString *)title
@@ -679,7 +681,8 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
     slider.maximumValue = 2.0f;
     slider.value = 1.0f;
     slider.minimumTrackTintColor = color;
-    stripSliderThumb(slider);
+    slider.accessibilityLabel = [title stringByAppendingString:@" volume"];
+    // stripSliderThumb(slider);   // without a thumb it read as a level bar, not a volume slider
     [slider addTarget:self action:action forControlEvents:UIControlEventValueChanged];
     [card addSubview:slider];
     if (outSlider) *outSlider = slider;
@@ -776,8 +779,10 @@ static NSInteger SegmentIndexFromSGStemsMode(int mode) {
     self.reloadEngineButton.enabled = ready;
 
     if (ready) {
-        // SCNetEngine.mm plays everything kDelayFrames (9 s) behind Spotify while stems are on.
-        self.modelStatusLabel.text = SGStemsIsEnabled() ? @"● SCNet active, sound plays 9 s behind" : @"● SCNet ready";
+        // SCNetEngine.mm reads Spotify's sound 9 s ahead while the song plays on, so stems fade in ~9 s after turning on,
+        // a seek or a skip (with Sing or a lossless file it plays 9 s behind instead, silent for the first 9 s).
+        // self.modelStatusLabel.text = SGStemsIsEnabled() ? @"● SCNet active, sound plays 9 s behind" : @"● SCNet ready";
+        self.modelStatusLabel.text = SGStemsIsEnabled() ? @"● SCNet active, stems in ~9 s after on or a seek" : @"● SCNet ready";
         self.modelStatusLabel.textColor = SGRAccent();
         self.modelDetailLabel.text = [@"Engine: " stringByAppendingString:engineName()];
         self.modelDetailLabel.textColor = SGRSecondary();

@@ -44,8 +44,11 @@ SGRArtworkField *SGRPlayerField(void) {
 }
 
 SGRPlayerBackgroundKind SGRPlayerBackground(void) {
-    // Kawarp until one is chosen; Still for whoever turned the old Moving background switch off.
+    // Kawarp until one is chosen (a song's Canvas shows over any, PlayerMotion.x beginTrack). Still for whoever turned
+    // the old Moving background switch off.
     NSInteger kind = SGInt(SGRKeyPlayerBackground, SGEnabled(SGRKeyPlayerMotion) ? SGRPlayerBackgroundKawarp : SGRPlayerBackgroundStill);
+    // Animated by default while only Animated showed a Canvas (2026-12-08, undone the same day):
+    // NSInteger kind = SGInt(SGRKeyPlayerBackground, SGEnabled(SGRKeyPlayerMotion) ? SGRPlayerBackgroundAnimated : SGRPlayerBackgroundStill);
     return kind >= SGRPlayerBackgroundStill && kind <= SGRPlayerBackgroundPleasures ? kind : SGRPlayerBackgroundKawarp;
 }
 
@@ -84,6 +87,7 @@ void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackground
     field.fills = kind == SGRPlayerBackgroundFill;
     field.backdropOpacity = SGInt(SGRKeyPlayerBackdropOpacity, 100) / 100.0;
     field.fillOpacity = SGInt(SGRKeyPlayerFillOpacity, 100) / 100.0;
+    field.fillReach = MIN(90, MAX(50, SGInt(SGRKeyTuneFillHeight, 68))) / 100.0;   // Player -> Tuning (was 62.5)
     field.fluidOpacity = SGInt(SGRKeyPlayerFluidOpacity, 100) / 100.0;
 }
 

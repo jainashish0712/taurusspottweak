@@ -10,6 +10,9 @@ extern NSNotificationName const SGRFieldColorDidChangeNotification;
 @property (nonatomic) BOOL fills;
 @property (nonatomic) CGFloat backdropOpacity;
 @property (nonatomic) CGFloat fillOpacity;
+// How far down the Fill artwork reaches, as a share of the window's height (0.625 until set); it fades over its
+// last quarter.
+@property (nonatomic) CGFloat fillReach;
 @property (nonatomic) CGFloat fluidOpacity;
 // Fluid artwork instead (SGRFluid.h): the cover itself blurred and slowly turning over the whole of the
 // bounds, under the same conditions for moving as `flows`. Setting one turns the other off.

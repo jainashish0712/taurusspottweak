@@ -47,7 +47,8 @@ static NSArray<NSString *> *backgroundNotes(void) {
         @"The cover, blurred and held still.",
         @"The cover's colors, drifting slowly.",
         @"The cover itself, blurred and slowly turning. It rests while a song is paused.",
-        @"The song's Canvas or the album's moving cover, else the fallback below. Every background shows a song's video when it has one; this one picks what shows when it does not. The player's ⋯ menu switches between all eight backgrounds.",
+        // @"The song's Canvas or the album's moving cover, else the fallback below. Only this background shows a song's video; the others always show themselves. The player's ⋯ menu switches between all eight backgrounds.",
+        @"The song's Canvas or the album's moving cover, else the fallback below. Every background shows a song's Canvas; a background picked while it plays puts that song's away, and Animated brings it back.",
         @"The song's sound as gentle hills in the cover's colors, over Fluid held still. They settle while a song is paused.",
         @"The cover fades into progressively stronger blur over a dark tint sampled from its lower edge.",
         @"Fluid domain warping over the cover using Kawase blur and multi-octave simplex noise.",
@@ -447,7 +448,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     backgrounds.apportionsSegmentWidthsByContent = YES;
 
     SGModRow *lowData = SGOptionRow(@"Download in Low Data Mode", @"Up to about 7 MB a song", SGKeyMotionLowData);
-    // A song's video shows over every background, so where it comes from matters for all of them.
+    // Where a song's video comes from, for every background (each shows a song's Canvas).
     SGModRow *sources = SGMotionSourcesRow();
 
     __block __weak UITableViewController *weakPage;
@@ -656,9 +657,13 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
             kawarpSlider(@"Pleasures lines", SGRKeyTunePleasuresLines, 8.0, 25.0, 1.0, 18.0, 1.0, @"%.0f", always, nil),
             kawarpSlider(@"Controls side inset", SGRKeyTuneControlsInset, 0.0, 40.0, 1.0, 18.0, 1.0, @"%.0f pt", always, nil),
             kawarpSlider(@"Fullscreen hold", SGRKeyTuneFullscreenHold, 0.5, 3.0, 0.1, 1.5, 1000.0, @"%.1f s", always, nil),
-            SGChoiceRow(@"Stems engine", @"Applies the next time stems turn on", SGRKeyTuneStemsEngine, @[@"Neural Engine + GPU", @"GPU only"], 0)],
+            SGChoiceRow(@"Stems engine", @"Applies the next time stems turn on", SGRKeyTuneStemsEngine, @[@"Neural Engine + GPU", @"GPU only"], 0),
+            kawarpSlider(@"Fill height", SGRKeyTuneFillHeight, 50.0, 90.0, 1.0, 68.0, 1.0, @"%.0f%%", always, refreshArtworkOpacity)],
+                       // @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
+                       // @"player next lays out. Once a value is settled it becomes the default and its row goes."),
                        @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
-                       @"player next lays out. Once a value is settled it becomes the default and its row goes."),
+                       @"player next lays out. Fill height is how far down the screen the Fill background's cover reaches "
+                       @"before it fades (it was 62%). Once a value is settled it becomes the default and its row goes."),
         SGNotedSection(@"Mini player", SGRNowPlayingBarRows(),
                        @"Apple Music style moves the now playing bar in between two tabs as you scroll down. "
                        @"The device button and moving background settings apply after you restart Spotify."), nil];

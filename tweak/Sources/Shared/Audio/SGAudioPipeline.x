@@ -8,6 +8,8 @@
 
 static _Atomic(const SGAudioProcessor *) processors[SGAudioStageCount];
 static _Atomic(SGAudioPullProcessor) pullProcessor;
+static _Atomic(SGAudioReadAheadProcessor) readAheadProcessor;
+static atomic_bool sourceStereo441; // the source is 44.1 kHz stereo: what the read-ahead (stems) takes
 static SGAudioSourceProcessor sourceProcessor; // protected by gate
 static void *sourceContext;
 static _Atomic(void *) attachedSourceContext;
@@ -104,6 +106,7 @@ bool SGAudioPipelineAvailable(void) { return atomic_load(&available); }
 bool SGAudioPipelineTapped(void) { return atomic_load(&sourceUnit) != NULL; }
 UInt32 SGAudioPipelineMaximumFrames(void) { return atomic_load(&maximumFrames); }
 void SGAudioPipelineSetPullProcessor(SGAudioPullProcessor processor) { atomic_store(&pullProcessor, processor); }
+void SGAudioPipelineSetReadAheadProcessor(SGAudioReadAheadProcessor processor) { atomic_store(&readAheadProcessor, processor); }
 bool SGAudioPipelineSetSourceProcessor(SGAudioSourceProcessor processor, void *context) {
     if (inRender) return false;
     beginChange();
@@ -172,6 +175,11 @@ bool SGAudioPipelineSourceCanReadAhead(void) {
 OSStatus SGAudioPipelinePull(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *outputTime) {
     if (!pulling) return kAudioUnitErr_NoConnection;
     if (sourceProcessor) return sourceProcessor(sourceContext, frames, data, outputTime);
+    // Only over Spotify's own sound: a source processor keeps its own timeline, which reading ahead would break.
+    SGAudioReadAheadProcessor ahead = atomic_load_explicit(&readAheadProcessor, memory_order_relaxed);
+    OSStatus status = noErr;
+    if (ahead && atomic_load_explicit(&sourceStereo441, memory_order_relaxed) && ahead(frames, data, outputTime, &status))
+        return status;
     return SGAudioPipelinePullOriginal(frames, data, outputTime);
 }
 OSStatus SGAudioPipelinePullOriginal(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *outputTime) {
@@ -307,6 +315,7 @@ static void refreshSource(AudioUnit unit) {
         return;
     }
     sourceChannels = input.mChannelsPerFrame;
+    atomic_store(&sourceStereo441, input.mSampleRate == 44100 && input.mChannelsPerFrame == 2);
     if (input.mSampleRate != 44100 || input.mChannelsPerFrame != 2) replaceSourceProcessor(NULL, NULL);
     UInt32 limit = 1024;
     size = sizeof limit;
@@ -385,6 +394,7 @@ static OSStatus setPropertyWhileStopped(AudioUnit unit, AudioUnitPropertyID prop
     }
     sourceTime = 0;
     sourceChannels = format.mChannelsPerFrame;
+    atomic_store(&sourceStereo441, format.mSampleRate == 44100 && format.mChannelsPerFrame == 2);
     UInt32 limit = 1024, limitSize = sizeof limit;
     if (AudioUnitGetProperty(connection->sourceAudioUnit, kAudioUnitProperty_MaximumFramesPerSlice,
             kAudioUnitScope_Global, 0, &limit, &limitSize) != noErr || !limit) limit = 1024;

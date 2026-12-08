@@ -4,17 +4,32 @@
 //
 // SCNet Real-Time Engine Implementation
 //
-// The output plays a fixed kDelaySeconds behind Spotify: frame n of the output is input frame n - L, as the stem mix
-// once the worker has written that frame, otherwise as the delayed original. The first L frames after a reset
-// (turning stems on, seek, track change) are silence. Stems off leaves the live sound untouched.
+// The model needs about 5 s past a moment (its window's future and a run) before that moment's stems exist, so the
+// stems play a lead of kDelaySeconds behind the newest sound taken from Spotify. Two ways to get that lead:
+//
+// Read-ahead (scnet_engine_read_ahead, the usual way): the audio pipeline hands this engine Spotify's own 44.1 kHz
+// sound before speed/pitch and the output. What plays carries on where it is; Spotify's sound is taken up to twice as
+// fast as it plays until it is kDelaySeconds ahead (so about that long after turning stems on, a seek or a skip), and
+// the stems fade in at the moment playing once the worker has written them kStemsMargin past it. Nothing goes silent
+// and nothing jumps. Spotify's own clock (seek bar, lyrics) runs ahead of what plays by the lead, as before. A song that
+// ends into the next carries on (SGStemsBridge.mm tells a skip from an ending).
+//
+// Delay (scnet_engine_process, the fallback while Sing or a lossless file drives the source, or the source is not
+// 44.1 kHz stereo): the output plays a fixed kDelaySeconds behind Spotify: frame n of the output is input frame n - L,
+// as the stem mix once the worker has written that frame, otherwise as the delayed original. The first L frames after
+// a reset (turning stems on, seek, skip) are silence.
+//
+// Stems off leaves the live sound untouched (turning them off drops the lead: the sound jumps forward to Spotify's).
 //
 // SCNet only takes 44.1 kHz, and iPhones mostly play out at 48 kHz: there the stems were never heard (the sound was
-// passed through untouched while the card said SCNet was active). The model now hears the output resampled to
-// 44.1 kHz and its stems are read back at the output's rate, both with 4-point Hermite interpolation from the rings.
+// passed through untouched while the card said SCNet was active). In the delay mode the model hears the output
+// resampled to 44.1 kHz and its stems are read back at the output's rate, both with 4-point Hermite interpolation from
+// the rings. The read-ahead takes Spotify's source, which is 44.1 kHz already.
 
 #import "SCNetEngine.h"
 #import "SCNetModelManager.h"
 #import "Core/SGLog.h"
+#import "Shared/Audio/SGAudioPipeline.h"
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -105,6 +120,25 @@ static float s_cur_other = 1.0f;
 // Crossfade between the delayed original and the stems (both for the same frame) to avoid clicks
 static float s_stemsMixRatio = 0.0f; // 0.0 = delayed original, 1.0 = full separated stems
 
+// Read-ahead (scnet_engine_read_ahead). Render thread only, but for the atomics, which the output stage and main read.
+static constexpr int64_t kAheadLead = kDelaySeconds * kModelRate;   // Spotify's source is 44.1 kHz
+static constexpr UInt32 kAheadChunk = 4096;                         // frames taken and played per step
+static constexpr int64_t kStemsMargin = 2 * kModelRate;             // stems come in once written this far past what plays
+// Parked (future scope): the lead built no faster than the worker's stems, so a slow worker never skips a window. In a
+// simulation (readahead_sim.py, runs of 1 to 3.9 s) it brought the stems in later, never sooner, and switched them
+// as often or more: the worker then queues behind and catches up only (4 s - run) per run, where skipping catches up
+// at once.
+// static constexpr int64_t kWorkerBacklog = 44100 + 2 * 176400;
+// Output buffers without a read-ahead before the delay takes over (and the read-ahead starts afresh when it is back).
+static constexpr int64_t kAheadGrace = 64;
+static std::atomic<int64_t> g_outputBuffers{0};                     // counted by the output stage
+static std::atomic<int64_t> g_aheadBuffer{-(kAheadGrace + 1)};      // g_outputBuffers at the read-ahead's last pull
+static std::atomic<bool> g_paused{false};                           // Spotify's state (main thread)
+static bool s_outputSawAhead = false;                               // output stage: the read-ahead had the last buffers
+static int64_t s_heard = 0;                                         // frames played since the last reset
+static bool s_stemsOn = false;                                      // the stems are playing (in once kStemsMargin ahead)
+static float s_aheadLeft[kAheadChunk], s_aheadRight[kAheadChunk];
+
 // Worker thread: stems for absolute input frames [startFrame, startFrame + numFrames).
 static void onStemsReceived(const float* drums, const float* bass, const float* other, const float* vocals, int32_t numFrames,
                             int64_t startFrame, int64_t generation) {
@@ -186,7 +220,8 @@ void scnet_engine_release(void) {
 }
 
 void scnet_engine_set_enabled(bool enabled) {
-    // Turning on starts a new delayed timeline (silence for the delay); turning off returns to live sound.
+    // Turning on starts a new timeline (the read-ahead builds its lead while the song plays on; the delay mode is
+    // silent for the delay); turning off returns to live sound.
     if (enabled != g_enabled.load(std::memory_order_relaxed)) g_resetRequested.store(true, std::memory_order_release);
     g_enabled.store(enabled, std::memory_order_relaxed);
     if (enabled) {
@@ -242,24 +277,209 @@ void scnet_engine_get_stem_meters(float* vocals, float* drums, float* bass, floa
     if (other) *other = g_meter_other.load(std::memory_order_relaxed);
 }
 
+void scnet_engine_set_paused(bool paused) {
+    g_paused.store(paused, std::memory_order_relaxed);
+}
+
+// Render thread. A new timeline (stems on, seek, skip, a switch between read-ahead and delay): what was taken and
+// separated before goes.
+static void startTimeline(void) {
+    int64_t generation = g_generation.load(std::memory_order_relaxed) + 1;
+    g_generation.store(generation, std::memory_order_release);
+    g_ring.end.store(0, std::memory_order_release);
+    g_ring.from.store(0, std::memory_order_release);
+    s_inputFrames = 0;
+    s_modelFrames = 0;
+    s_heard = 0;
+    s_stemsOn = false;
+    s_stemsMixRatio = 0.0f;
+    SCNetWorkerReset(generation);   // before the next frames are pushed, so the worker's frame 0 is ours
+}
+
+// Render thread: the meters, from the stems' squared sums over `counted` frames (vocals, drums, bass, other).
+static void updateMeters(const float sums[4], int counted) {
+    if (counted <= 0) return;
+    std::atomic<float> *meters[4] = {&g_meter_vocals, &g_meter_drums, &g_meter_bass, &g_meter_other};
+    for (int s = 0; s < 4; s++) {
+        float rms = sqrtf(sums[s] / (2.0f * counted));
+        meters[s]->store(meters[s]->load(std::memory_order_relaxed) * 0.8f + rms * 0.2f, std::memory_order_relaxed);
+    }
+}
+
+// Read-ahead, render thread. Up to `frames` (<= kAheadChunk) of Spotify's sound into the original's ring and to the
+// worker, stopping where Spotify marks its sound silent: paused, buffering, or nothing decoded that far ahead yet (as
+// Sing reads ahead without the verified queue). *came is how many came.
+static OSStatus pullSource(UInt32 frames, const AudioTimeStamp *time, UInt32 *came) {
+    struct { AudioBufferList list; AudioBuffer more; } buffers;
+    float *planes[2] = {s_aheadLeft, s_aheadRight};
+    buffers.list.mNumberBuffers = 2;
+    for (UInt32 c = 0; c < 2; c++) {
+        buffers.list.mBuffers[c].mNumberChannels = 1;
+        buffers.list.mBuffers[c].mDataByteSize = frames * (UInt32)sizeof(float);
+        buffers.list.mBuffers[c].mData = planes[c];
+    }
+    *came = 0;
+    OSStatus status = SGAudioPipelinePullOriginalAvailable(frames, &buffers.list, time, came);
+    if (status != noErr) {
+        *came = 0;
+        return status;
+    }
+    for (UInt32 i = 0; i < *came; i++) {
+        uint32_t at = (uint32_t)((s_inputFrames + i) & kRingMask) * 2;
+        g_ring.original[at] = s_aheadLeft[i];
+        g_ring.original[at + 1] = s_aheadRight[i];
+    }
+    if (*came) SCNetWorkerPushAudio(s_aheadLeft, s_aheadRight, (int32_t)*came);
+    s_inputFrames += *came;
+    return noErr;
+}
+
+// Read-ahead, render thread: `count` frames from s_heard on into left and right. The stem mix where the worker has
+// written it, the original elsewhere; the stems come in once written kStemsMargin past the frame playing (so a worker
+// still catching up does not flicker them in and out) and stay while they last, crossfaded in over ~30 ms.
+static void playAhead(float *left, float *right, UInt32 count, float sums[4], int *counted) {
+    const float alpha = 1.0f - expf(-1.0f / (kModelRate * 0.030f));
+    const float v_tgt = g_vocal_target.load(std::memory_order_relaxed);
+    const float d_tgt = g_drums_target.load(std::memory_order_relaxed);
+    const float b_tgt = g_bass_target.load(std::memory_order_relaxed);
+    const float o_tgt = g_other_target.load(std::memory_order_relaxed);
+    const int64_t stemsEnd = g_ring.end.load(std::memory_order_acquire);
+    const int64_t stemsFrom = g_ring.from.load(std::memory_order_acquire);
+    for (UInt32 i = 0; i < count; i++) {
+        const int64_t frame = s_heard + i;
+        s_cur_vocal += alpha * (v_tgt - s_cur_vocal);
+        s_cur_drums += alpha * (d_tgt - s_cur_drums);
+        s_cur_bass  += alpha * (b_tgt - s_cur_bass);
+        s_cur_other += alpha * (o_tgt - s_cur_other);
+
+        const bool covered = frame >= stemsFrom && frame < stemsEnd;
+        s_stemsOn = s_stemsOn ? covered : covered && stemsEnd - frame >= kStemsMargin;
+        s_stemsMixRatio += alpha * ((s_stemsOn ? 1.0f : 0.0f) - s_stemsMixRatio);
+
+        const uint32_t at = (uint32_t)(frame & kRingMask) * 2;
+        const float origL = g_ring.original[at], origR = g_ring.original[at + 1];
+        if (!s_stemsOn) {
+            left[i] = origL;
+            right[i] = origR;
+            continue;
+        }
+        const float vl = g_ring.vocals[at], vr = g_ring.vocals[at + 1];
+        const float dl = g_ring.drums[at],  dr = g_ring.drums[at + 1];
+        const float bl = g_ring.bass[at],   br = g_ring.bass[at + 1];
+        const float ol = g_ring.other[at],  orr = g_ring.other[at + 1];
+        sums[0] += vl * vl + vr * vr;
+        sums[1] += dl * dl + dr * dr;
+        sums[2] += bl * bl + br * br;
+        sums[3] += ol * ol + orr * orr;
+        (*counted)++;
+        const float mixedL = s_cur_vocal * vl + s_cur_drums * dl + s_cur_bass * bl + s_cur_other * ol;
+        const float mixedR = s_cur_vocal * vr + s_cur_drums * dr + s_cur_bass * br + s_cur_other * orr;
+        left[i]  = (1.0f - s_stemsMixRatio) * origL + s_stemsMixRatio * mixedL;
+        right[i] = (1.0f - s_stemsMixRatio) * origR + s_stemsMixRatio * mixedR;
+    }
+    s_heard += count;
+}
+
+// Read-ahead, render thread: one step of `n` frames (<= kAheadChunk).
+static OSStatus aheadStep(UInt32 n, float *left, float *right, const AudioTimeStamp *time, float sums[4], int *counted) {
+    // 1. Spotify's sound for now. An error plays nothing and keeps the lead, as Spotify's own path would be silent.
+    UInt32 now = 0;
+    OSStatus status = pullSource(n, time, &now);
+    if (status != noErr) {
+        memset(left, 0, n * sizeof(float));
+        memset(right, 0, n * sizeof(float));
+        return status;
+    }
+    // 2. While the worker is up and the lead is short, up to as much again: the lead grows by the time played, so it
+    // is full kDelaySeconds after a reset. Not when Spotify fell short: it has nothing further yet. A short or failed
+    // pull here only means the lead grows later.
+    const int64_t lead = g_workerActive.load(std::memory_order_relaxed) ? kAheadLead : 0;
+    if (now == n) {
+        const int64_t want = lead - (s_inputFrames - s_heard - n);   // the lead after this step plays
+        // const int64_t want = std::min(lead - (s_inputFrames - s_heard - n),
+        //                               kWorkerBacklog - (s_inputFrames - g_ring.end.load(std::memory_order_acquire)));
+        UInt32 more = 0;
+        if (want > 0) pullSource((UInt32)std::min<int64_t>(want, n), time, &more);
+    }
+    // 3. What plays. While Spotify's sound flows, n frames, the lead as it is. When it falls short: paused, only what
+    // came (the lead waits for play to resume); playing (buffering, the queue's end), the lead plays out.
+    const int64_t buffered = s_inputFrames - s_heard;
+    int64_t play = now == n ? n : g_paused.load(std::memory_order_relaxed) ? now : n;
+    play = std::max<int64_t>(0, std::min(play, buffered));
+    playAhead(left, right, (UInt32)play, sums, counted);
+    for (UInt32 i = (UInt32)play; i < n; i++) left[i] = right[i] = 0.0f;
+    return noErr;
+}
+
+bool scnet_engine_read_ahead(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *time, OSStatus *status) {
+    if (!g_enabled.load(std::memory_order_relaxed) || !data || !status || data->mNumberBuffers != 2) return false;
+    for (UInt32 b = 0; b < 2; b++) {
+        const AudioBuffer &buffer = data->mBuffers[b];
+        if (!buffer.mData || buffer.mNumberChannels != 1 || buffer.mDataByteSize < frames * sizeof(float)) return false;
+    }
+    // Back after the delay mode had the output (or after nothing at all for a while): a fresh timeline.
+    const int64_t buffers = g_outputBuffers.load(std::memory_order_relaxed);
+    if (buffers - g_aheadBuffer.load(std::memory_order_relaxed) > kAheadGrace) g_resetRequested.store(true, std::memory_order_release);
+    g_aheadBuffer.store(buffers, std::memory_order_relaxed);
+    if (g_resetRequested.exchange(false, std::memory_order_acq_rel)) startTimeline();
+
+    float *left = (float *)data->mBuffers[0].mData, *right = (float *)data->mBuffers[1].mData;
+    float sums[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    int counted = 0;
+    *status = noErr;
+    for (UInt32 done = 0; done < frames;) {
+        const UInt32 n = std::min(frames - done, kAheadChunk);
+        if (*status == noErr) {
+            *status = aheadStep(n, left + done, right + done, time, sums, &counted);
+        } else {   // after an error, the rest of the buffer is silence too
+            memset(left + done, 0, n * sizeof(float));
+            memset(right + done, 0, n * sizeof(float));
+        }
+        done += n;
+    }
+    updateMeters(sums, counted);
+    // NaN/Inf from the model would otherwise reach speed/pitch before renderedCallback's guard.
+    for (UInt32 i = 0; i < frames; i++) {
+        if (!std::isfinite(left[i])) left[i] = 0.0f;
+        if (!std::isfinite(right[i])) right[i] = 0.0f;
+    }
+    return true;
+}
+
 void scnet_engine_process(float* left, float* right, int num_frames) {
     if (!left || !right || num_frames <= 0) return;
 
-    if (!g_enabled.load(std::memory_order_relaxed) || !g_rateWorks || num_frames > kLargestBuffer) {
+    if (!g_enabled.load(std::memory_order_relaxed)) {
+        s_stemsMixRatio = 0.0f;
+        return;
+    }
+    // The read-ahead put the stems in at the source for this buffer: nothing to do here. When it stops (a source
+    // processor came, the source changed), this stage takes over after kAheadGrace buffers, from a fresh timeline.
+    const int64_t buffers = g_outputBuffers.fetch_add(1, std::memory_order_relaxed) + 1;
+    const bool ahead = buffers - g_aheadBuffer.load(std::memory_order_relaxed) <= kAheadGrace;
+    if (ahead != s_outputSawAhead) {
+        s_outputSawAhead = ahead;
+        if (!ahead) g_resetRequested.store(true, std::memory_order_release);
+    }
+    if (ahead) return;
+
+    // if (!g_enabled.load(std::memory_order_relaxed) || !g_rateWorks || num_frames > kLargestBuffer) {
+    if (!g_rateWorks || num_frames > kLargestBuffer) {
         s_stemsMixRatio = 0.0f;
         return;
     }
 
-    if (g_resetRequested.exchange(false, std::memory_order_acq_rel)) {
-        int64_t generation = g_generation.load(std::memory_order_relaxed) + 1;
-        g_generation.store(generation, std::memory_order_release);
-        g_ring.end.store(0, std::memory_order_release);
-        g_ring.from.store(0, std::memory_order_release);
-        s_inputFrames = 0;
-        s_modelFrames = 0;
-        s_stemsMixRatio = 0.0f;
-        SCNetWorkerReset(generation);   // before this buffer is pushed, so the worker's frame 0 is ours
-    }
+    // if (g_resetRequested.exchange(false, std::memory_order_acq_rel)) {
+    //     int64_t generation = g_generation.load(std::memory_order_relaxed) + 1;
+    //     g_generation.store(generation, std::memory_order_release);
+    //     g_ring.end.store(0, std::memory_order_release);
+    //     g_ring.from.store(0, std::memory_order_release);
+    //     s_inputFrames = 0;
+    //     s_modelFrames = 0;
+    //     s_stemsMixRatio = 0.0f;
+    //     SCNetWorkerReset(generation);   // before this buffer is pushed, so the worker's frame 0 is ours
+    // }
+    if (g_resetRequested.exchange(false, std::memory_order_acq_rel)) startTimeline();
 
     // The input into the original's ring first (the output below overwrites left and right).
     const int64_t first = s_inputFrames;

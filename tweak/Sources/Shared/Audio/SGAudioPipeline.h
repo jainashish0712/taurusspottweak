@@ -47,6 +47,12 @@ bool SGAudioPipelineSourceProcessorAttached(void *context); // lock-free control
 // A pull processor either handles the buffer (including an error) or leaves source unconsumed.
 typedef bool (*SGAudioPullProcessor)(UInt32 frames, AudioBufferList *data, OSStatus *status);
 void SGAudioPipelineSetPullProcessor(SGAudioPullProcessor processor);
+// Stems' read-ahead (Shared/Stems/SCNetEngine.mm): between Spotify's own sound and whatever pulls it (speed/pitch, the
+// output), so it can take the source ahead of what plays. Called from SGAudioPipelinePull only while no source
+// processor is installed (Sing, a lossless file) and the source is 44.1 kHz stereo; it pulls with
+// SGAudioPipelinePullOriginalAvailable. Same contract as a pull processor: handles the buffer or leaves source unconsumed.
+typedef bool (*SGAudioReadAheadProcessor)(UInt32 frames, AudioBufferList *data, const AudioTimeStamp *time, OSStatus *status);
+void SGAudioPipelineSetReadAheadProcessor(SGAudioReadAheadProcessor processor);
 // Output reader (e.g. for visualiser background): mono float samples on render thread
 typedef void (*SGAudioOutputReader)(const float *samples, UInt32 count, double sampleRate);
 void SGAudioPipelineSetOutputReader(SGAudioOutputReader reader);
