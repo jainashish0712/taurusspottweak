@@ -593,6 +593,9 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         smooth,
         kawarpSlider(@"Glow", SGRKeyPleasuresGlow, 0.0, 2.0, 0.05, 1.0, 100.0, @"%.0f%%", pleasuresBackdrop, refreshPleasures),
         kawarpSlider(@"Speed", SGRKeyPleasuresSpeed, 0.1, 3.0, 0.1, 1.0, 100.0, @"%.1f×", pleasuresBackdrop, refreshPleasures),
+        // Was Player -> Tuning -> Pleasures lines (8 ... 25); the same key, so a value set there carries over.
+        kawarpSlider(@"Lines", SGRKeyTunePleasuresLines, 8.0, 60.0, 1.0, 18.0, 1.0, @"%.0f", pleasuresBackdrop, refreshPleasures),
+        kawarpSlider(@"Rotation", SGRKeyPleasuresRotation, -180.0, 180.0, 1.0, 30.0, 1.0, @"%.0f°", pleasuresBackdrop, refreshPleasures),
     ];
 
     NSArray<SGModRow *> *blur = @[
@@ -623,8 +626,13 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGSection(nil, @[animatedFallback, sources, lowData]),
         SGNotedSection(nil, fluid, @"Brightness above 100% can make white text harder to read. A paused song holds the "
                     @"background still. Animated and Visualiser use these where they show Fluid."),
+        // SGNotedSection(@"Pleasures", pleasuresRows, @"Smooth runs at 120 frames a second on a ProMotion screen when highfpslib is "
+        //             @"in the same build; it uses more battery and can warm the phone."),
         SGNotedSection(@"Pleasures", pleasuresRows, @"Smooth runs at 120 frames a second on a ProMotion screen when highfpslib is "
-                    @"in the same build; it uses more battery and can warm the phone."),
+                    @"in the same build; it uses more battery and can warm the phone. More lines sit closer together and, "
+                    @"past 25, pass back more slowly (raise Speed to keep their pace). Rotation turns them: 0° lies level "
+                    @"with the newest at the bottom, 30° (the original) runs them from bottom left to top right, -30° from "
+                    @"bottom right to top left, 90° stands them upright, 180° turns them upside down."),
         SGNotedSection(@"Kawarp", kawarpRows, @"Kawarp domain warping and Kawase blur parameters. Tap the album thumbnail in the player to toggle its visibility."),
         SGNotedSection(@"Background opacity", blur, @"Lower opacity makes each background layer more transparent. "
                     @"Canvas and lyrics sliders reduce blur strength directly; at 0% the blur is fully transparent."),
@@ -654,16 +662,27 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                        @"Follow the cover paints the like, shuffle and repeat in the color of the song playing."),
         SGNotedSection(@"Tuning", @[
             kawarpSlider(@"Kawarp tap beat", SGRKeyTuneTapBeat, 0.0, 2.0, 0.1, 1.0, 100.0, @"%.1f×", always, nil),
-            kawarpSlider(@"Pleasures lines", SGRKeyTunePleasuresLines, 8.0, 25.0, 1.0, 18.0, 1.0, @"%.0f", always, nil),
+            // kawarpSlider(@"Pleasures lines", SGRKeyTunePleasuresLines, 8.0, 25.0, 1.0, 18.0, 1.0, @"%.0f", always, nil),   // now Pleasures -> Lines
             kawarpSlider(@"Controls side inset", SGRKeyTuneControlsInset, 0.0, 40.0, 1.0, 18.0, 1.0, @"%.0f pt", always, nil),
             kawarpSlider(@"Fullscreen hold", SGRKeyTuneFullscreenHold, 0.5, 3.0, 0.1, 1.5, 1000.0, @"%.1f s", always, nil),
             SGChoiceRow(@"Stems engine", @"Applies the next time stems turn on", SGRKeyTuneStemsEngine, @[@"Neural Engine + GPU", @"GPU only"], 0),
-            kawarpSlider(@"Fill height", SGRKeyTuneFillHeight, 50.0, 90.0, 1.0, 68.0, 1.0, @"%.0f%%", always, refreshArtworkOpacity)],
+            kawarpSlider(@"Fill height", SGRKeyTuneFillHeight, 50.0, 90.0, 1.0, 68.0, 1.0, @"%.0f%%", always, refreshArtworkOpacity),
+            kawarpSlider(@"Pleasures range", SGRKeyTunePleasuresRange, 30.0, 70.0, 1.0, 50.0, 1.0, @"%.0f dB", always, nil),
+            kawarpSlider(@"Pleasures treble lift", SGRKeyTunePleasuresLift, 0.0, 6.0, 0.5, 3.0, 10.0, @"%.1f dB/oct", always, nil),
+            kawarpSlider(@"Pleasures auto-hide", SGRKeyTuneAutoHide, 0.0, 15.0, 1.0, 5.0, 1.0, @"%.0f s", always, nil)],
                        // @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
                        // @"player next lays out. Once a value is settled it becomes the default and its row goes."),
+                       // @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
+                       // @"player next lays out. Fill height is how far down the screen the Fill background's cover reaches "
+                       // @"before it fades (it was 62%). Once a value is settled it becomes the default and its row goes."),
                        @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
                        @"player next lays out. Fill height is how far down the screen the Fill background's cover reaches "
-                       @"before it fades (it was 62%). Once a value is settled it becomes the default and its row goes."),
+                       @"before it fades (it was 62%). Pleasures range is how far under the song's loudest moment a sound "
+                       @"still lifts the lines: more shows quieter detail, less only the loudest. Treble lift raises the "
+                       @"highs, such as hi-hats, against the bass. Pleasures auto-hide fades the player's controls over "
+                       @"Pleasures after that many seconds without a touch while it plays (0 is off; never with VoiceOver, "
+                       @"Switch Control or Low Power Mode on); a tap brings them back. "
+                       @"Once a value is settled it becomes the default and its row goes."),
         SGNotedSection(@"Mini player", SGRNowPlayingBarRows(),
                        @"Apple Music style moves the now playing bar in between two tabs as you scroll down. "
                        @"The device button and moving background settings apply after you restart Spotify."), nil];

@@ -51,16 +51,30 @@ NSArray<NSString *> *SGRKawarpFrameRates(void);
 #define SGRKeyPleasuresSmooth @"spotifyglass.redesign.pleasures.smooth"
 #define SGRKeyPleasuresGlow @"spotifyglass.redesign.pleasures.glow"
 #define SGRKeyPleasuresSpeed @"spotifyglass.redesign.pleasures.speed"
+// The way the Pleasures lines lie, in degrees clockwise from level (-180 ... 180, 30 unset): 0 is the album cover's
+// (level, the newest at the bottom), 30 the script's tilt, 90 upright, 180 upside down. Its line count is
+// SGRKeyTunePleasuresLines, now a Pleasures setting (8 ... 60, 18 unset).
+#define SGRKeyPleasuresRotation @"spotifyglass.redesign.pleasures.rotation"
 // Player -> Tuning (PlayerSettings.m): values still being tried on the phone. Each goes back to a constant once the
-// owner settles on it. Kawarp's tap beat in percent (0 off), Pleasures' line count, the playback row's extra side
+// owner settles on it. Kawarp's tap beat in percent (0 off), Pleasures' line count (since 2026-12-09 a Pleasures
+// setting, Lines, on the same key), the playback row's extra side
 // inset in points, the fullscreen hold in ms, and the stems' Core ML engine (0 Neural Engine + GPU, 1 GPU only; read
 // by name in SCNetSeparator.swift, next time stems turn on).
 #define SGRKeyTuneTapBeat @"spotifyglass.tuning.tapBeat"
-#define SGRKeyTunePleasuresLines @"spotifyglass.tuning.pleasuresLines"
+#define SGRKeyTunePleasuresLines @"spotifyglass.tuning.pleasuresLines"   // moved to Player -> Pleasures -> Lines (key kept)
 #define SGRKeyTuneControlsInset @"spotifyglass.tuning.controlsInset"
 #define SGRKeyTuneFullscreenHold @"spotifyglass.tuning.fullscreenHold"
 #define SGRKeyTuneStemsEngine @"spotifyglass.tuning.stemsEngine"
 #define SGRKeyTuneFillHeight @"spotifyglass.tuning.fillHeight"   // % of the screen the Fill cover reaches
+// Pleasures (PlayerPleasures.m): dB from the song's loudest point to the floor (30 ... 70, 50 unset), and the highs'
+// lift in tenths of a dB an octave above 1 kHz (0 ... 60, 30 unset).
+#define SGRKeyTunePleasuresRange @"spotifyglass.tuning.pleasuresRange"
+#define SGRKeyTunePleasuresLift @"spotifyglass.tuning.pleasuresLift"
+// Seconds without a touch before the player's controls fade over Pleasures (PlayerGestures.x); 0 is off, 5 unset.
+#define SGRKeyTuneAutoHide @"spotifyglass.tuning.autoHide"
+// Fades the controls over Pleasures once that long has passed without a touch, or brings them back when it no longer
+// may (a pause, the lyrics, a Canvas, another background, the player closing). Main thread; cheap enough for layout.
+void SGRPlayerAutoHideUpdate(void);
 extern NSNotificationName const SGRPlayerBlurOpacityDidChangeNotification;
 void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackgroundKind kind);
 

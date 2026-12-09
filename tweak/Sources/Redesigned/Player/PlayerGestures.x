@@ -1,4 +1,6 @@
 #import "Core/SGCore.h"
+#import "Redesigned/Kit/SGRKit.h"
+#import "Shared/Player/PlayerState.h"
 #import "Shared/Gestures/Gestures.h"
 #import "Shared/Haptics/Haptics.h"
 #import "Settings/SGPageStyle.h"
@@ -19,6 +21,52 @@
         if (self.touched && self.view) self.touched(self.view, [touch locationInView:self.view]);
     }
     self.state = UIGestureRecognizerStateFailed;
+}
+@end
+
+// Watches fingers on the player from the first down to the last up, a control's included (no delegate keeps them
+// out): it never recognises, and no other gesture can make it stop watching, so it sees every lift.
+@interface SGRFingerWatcher : UIGestureRecognizer
+@property (nonatomic, copy) void (^changed)(BOOL down);
+@end
+
+@implementation SGRFingerWatcher {
+    NSUInteger _down;
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    BOOL was = _down > 0;
+    _down += touches.count;
+    if (!was && self.changed) self.changed(YES);
+}
+
+- (void)lift:(NSSet<UITouch *> *)touches {
+    _down = touches.count < _down ? _down - touches.count : 0;
+    if (_down) return;
+    self.state = UIGestureRecognizerStateFailed;
+    if (self.changed) self.changed(NO);
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self lift:touches];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [self lift:touches];
+}
+
+- (void)reset {
+    [super reset];
+    if (!_down) return;   // cut off mid-touch (its view went away): the fingers count as lifted
+    _down = 0;
+    if (self.changed) self.changed(NO);
+}
+
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)other {
+    return NO;
+}
+
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)other {
+    return NO;
 }
 @end
 
@@ -63,6 +111,7 @@
 static char kSGRStemsEdgeGestureKey;
 static char kSGRAudioEffectsEdgeGestureKey;
 static char kSGRKawarpTapKey;
+static char kSGRAutoHideTouchKey;
 
 #pragma mark - fullscreen
 
@@ -70,7 +119,8 @@ static char kSGRKawarpTapKey;
 // the same hold brings it all back, and so does closing the player. Every view beside the background's line of
 // superviews is faded out (so it takes no touches either) and faded again whenever the player or the background
 // is laid out, which catches a cell Spotify brings back or sets visible again. Not from a control, the cover (its
-// sides hold for 2x speed) or the lyrics (a hold there explains a line).
+// sides hold for 2x speed) or the lyrics (a hold there explains a line). Over Pleasures it also comes by itself after
+// a while without a touch (auto-hide, below).
 static const CFTimeInterval kFullscreenHold = 1.5;
 static BOOL sg_fullscreen;
 static __weak UIView *sg_fullscreenHost;
@@ -135,6 +185,118 @@ static void setFullscreen(BOOL on, BOOL animated) {
                      animations:^{ SGRPlayerFullscreenApply(); } completion:nil];
 }
 
+#pragma mark - auto-hide
+
+// Over Pleasures the same fullscreen comes by itself once Player -> Tuning's wait (5 s unset, 0 off) has passed since
+// the last finger left the player (never while one is on it, a scrub's included), and the next finger down ends it;
+// that touch presses nothing, since faded controls take no touches. Only while the player is open (not opening or
+// closing), Pleasures is what shows (no Canvas or moving cover over it) and it plays, with the lyrics closed, nothing
+// presented over the player and VoiceOver off (it cannot reach faded controls); when any of that changes the controls
+// come back, and the wait starts over once it holds again. A hold that starts on auto-hidden controls only brings them
+// back; otherwise the hold works as it did, and its fullscreen ends only by another hold. Switch Control is out as
+// VoiceOver is, and Low Power Mode too: Pleasures stands still then, so there is nothing to watch.
+static NSTimer *sg_autoHideTimer;
+static BOOL sg_autoHidden;              // the fullscreen is auto-hide's, so a touch ends it
+static BOOL sg_autoHideWasAllowed;      // at the last look, so a wait starts over when it becomes allowed
+static BOOL sg_playerShown;             // between the player's viewDidAppear and viewDidDisappear
+static BOOL sg_fingersDown;             // a finger on the player (SGRFingerWatcher)
+// static CFTimeInterval sg_autoShownAt;   // when a touch last ended auto-hide's fullscreen
+static BOOL sg_shownByTouch;            // the fingers on the player now brought auto-hidden controls back
+static __weak UIViewController *sg_player;
+
+static NSTimeInterval autoHideWait(void) {
+    return MIN(15, MAX(0, SGInt(SGRKeyTuneAutoHide, 5)));
+}
+
+// Whether a sheet, an alert or a page is over the player. The stems and audio effects sheets are presented from the
+// window's topmost controller, which need not be the player (it may be a child of the one that presented it), so
+// presentedViewController alone can miss them: walk to the top the way they do, and see whether the player is in it.
+static BOOL somethingOverPlayer(UIViewController *player) {
+    UIViewController *top = player.viewIfLoaded.window.rootViewController;
+    while (top.presentedViewController) top = top.presentedViewController;
+    UIView *view = top.viewIfLoaded;
+    return !view || ![player.viewIfLoaded isDescendantOfView:view];
+}
+
+// static BOOL autoHideAllowed(void) {
+//     UIViewController *player = sg_player;
+//     return autoHideWait() > 0 && sg_playerShown && player.viewIfLoaded.window && !player.presentedViewController
+//         && UIApplication.sharedApplication.applicationState == UIApplicationStateActive
+//         && !UIAccessibilityIsVoiceOverRunning() && !SGRPlayerIsTransitioning()
+//         && SGRPlayerPleasuresShowing() && !SGRPlayerMotionShowing() && !SGRPlayerLyricsOpen()
+//         && !SGPlayerState().isPaused;
+// }
+static BOOL autoHideAllowed(void) {
+    UIViewController *player = sg_player;
+    return autoHideWait() > 0 && sg_playerShown && player.viewIfLoaded.window && !player.presentedViewController
+        && !somethingOverPlayer(player)
+        && UIApplication.sharedApplication.applicationState == UIApplicationStateActive
+        && !UIAccessibilityIsVoiceOverRunning() && !UIAccessibilityIsSwitchControlRunning()
+        && !NSProcessInfo.processInfo.lowPowerModeEnabled && !SGRPlayerIsTransitioning()
+        && SGRPlayerPleasuresShowing() && !SGRPlayerMotionShowing() && !SGRPlayerLyricsOpen()
+        && !SGPlayerState().isPaused;
+}
+
+static void armAutoHide(void);
+
+// The wait is over: fade, if it was allowed at the last look as well as now (so a change no update saw, a sheet
+// going away, still gets a whole wait); otherwise look again after another.
+static void autoHideFired(void) {
+    sg_autoHideTimer = nil;
+    BOOL allowed = autoHideAllowed(), hide = allowed && sg_autoHideWasAllowed && !sg_fullscreen;
+    sg_autoHideWasAllowed = allowed;
+    if (!hide) {
+        armAutoHide();
+        return;
+    }
+    sg_autoHidden = YES;
+    setFullscreen(YES, YES);
+}
+
+// A whole wait from now, while the player is open, not already fullscreen and no finger is on it (the last one up
+// arms it again).
+static void armAutoHide(void) {
+    [sg_autoHideTimer invalidate];
+    sg_autoHideTimer = nil;
+    NSTimeInterval wait = autoHideWait();
+    if (wait <= 0 || sg_fullscreen || !sg_playerShown || sg_fingersDown) return;
+    sg_autoHideTimer = [NSTimer timerWithTimeInterval:wait repeats:NO block:^(NSTimer *timer) { autoHideFired(); }];
+    [NSRunLoop.mainRunLoop addTimer:sg_autoHideTimer forMode:NSRunLoopCommonModes];
+}
+
+static void stopAutoHide(void) {
+    [sg_autoHideTimer invalidate];
+    sg_autoHideTimer = nil;
+    sg_autoHidden = sg_autoHideWasAllowed = NO;
+}
+
+// The first finger down on the player (on a control or not) ends auto-hide's fullscreen and stops the wait; the last
+// one up starts a whole wait.
+static void fingersChanged(BOOL down) {
+    sg_fingersDown = down;
+    if (!down) sg_shownByTouch = NO;
+    if (down && sg_autoHidden) {
+        sg_autoHidden = NO;
+        // sg_autoShownAt = CACurrentMediaTime();
+        sg_shownByTouch = YES;
+        setFullscreen(NO, YES);
+    }
+    sg_autoHideWasAllowed = autoHideAllowed();
+    armAutoHide();
+}
+
+void SGRPlayerAutoHideUpdate(void) {
+    BOOL allowed = autoHideAllowed();
+    if (sg_autoHidden && !allowed) {
+        sg_autoHidden = NO;
+        setFullscreen(NO, YES);
+    }
+    if (allowed != sg_autoHideWasAllowed || (!sg_autoHideTimer && !sg_fullscreen)) {
+        sg_autoHideWasAllowed = allowed;
+        armAutoHide();
+    }
+}
+
 %hook _TtC19NowPlaying_ViewImpl24NowPlayingViewController
 - (void)viewDidLayoutSubviews {
     %orig;
@@ -173,6 +335,18 @@ static void setFullscreen(BOOL on, BOOL animated) {
         objc_setAssociatedObject(host, &kSGRKawarpTapKey, watcher, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
+    if (!objc_getAssociatedObject(host, &kSGRAutoHideTouchKey)) {
+        // Fingers on the player hold auto-hide's wait, and the first one down ends its fullscreen.
+        SGRFingerWatcher *watcher = [SGRFingerWatcher new];
+        watcher.changed = ^(BOOL down) { fingersChanged(down); };
+        watcher.cancelsTouchesInView = NO;
+        watcher.delaysTouchesBegan = NO;
+        watcher.delaysTouchesEnded = NO;
+        [host addGestureRecognizer:watcher];
+        objc_setAssociatedObject(host, &kSGRAutoHideTouchKey, watcher, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    sg_player = (UIViewController *)self;
     sg_fullscreenHost = host;
     UILongPressGestureRecognizer *hold = objc_getAssociatedObject(host, &kSGRFullscreenHoldKey);
     if (!hold) {
@@ -190,16 +364,34 @@ static void setFullscreen(BOOL on, BOOL animated) {
     if (sg_fullscreen) SGRPlayerFullscreenApply();
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    sg_playerShown = YES;
+    SGRPlayerAutoHideUpdate();
+}
+
 - (void)viewDidDisappear:(BOOL)animated {
     %orig;
+    sg_playerShown = NO;
+    stopAutoHide();
     setFullscreen(NO, NO);
 }
 
 %new
 - (void)sgr_fullscreenHeld:(UILongPressGestureRecognizer *)hold {
     if (hold.state != UIGestureRecognizerStateBegan) return;
+    // SGPlayFeedback(SGFeedbackGrab);
+    // setFullscreen(!sg_fullscreen, YES);
+    // The finger that began this hold brought auto-hidden controls back (fingersChanged): the hold leaves them shown,
+    // with no tick. Told by that touch itself, not by the time since: a new hold just after, or a stalled main thread,
+    // fooled the time.
+    // if (CACurrentMediaTime() - sg_autoShownAt < hold.minimumPressDuration + 0.25) return;
+    if (sg_shownByTouch) return;
     SGPlayFeedback(SGFeedbackGrab);
+    sg_autoHidden = NO;
     setFullscreen(!sg_fullscreen, YES);
+    sg_autoHideWasAllowed = autoHideAllowed();
+    armAutoHide();   // a whole wait once the hold brings them back; nothing while its fullscreen lasts
 }
 
 %new
