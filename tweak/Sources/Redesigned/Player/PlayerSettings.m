@@ -52,7 +52,8 @@ static NSArray<NSString *> *backgroundNotes(void) {
         @"The song's sound as gentle hills in the cover's colors, over Fluid held still. They settle while a song is paused.",
         @"The cover fades into progressively stronger blur over a dark tint sampled from its lower edge.",
         @"Fluid domain warping over the cover using Kawase blur and multi-octave simplex noise.",
-        @"The song's spectrum as glowing lines stacked into the distance, newest at the front, in the cover's color.",
+        // @"The song's spectrum as glowing lines stacked into the distance, newest at the front, in the cover's color.",
+        @"16 glowing lines stacked into the distance, each a band of the song's sound, the bass at the front, in the cover's color.",
     ];
 }
 
@@ -593,8 +594,10 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         smooth,
         kawarpSlider(@"Glow", SGRKeyPleasuresGlow, 0.0, 2.0, 0.05, 1.0, 100.0, @"%.0f%%", pleasuresBackdrop, refreshPleasures),
         kawarpSlider(@"Speed", SGRKeyPleasuresSpeed, 0.1, 3.0, 0.1, 1.0, 100.0, @"%.1f×", pleasuresBackdrop, refreshPleasures),
-        // Was Player -> Tuning -> Pleasures lines (8 ... 25); the same key, so a value set there carries over.
-        kawarpSlider(@"Lines", SGRKeyTunePleasuresLines, 8.0, 60.0, 1.0, 18.0, 1.0, @"%.0f", pleasuresBackdrop, refreshPleasures),
+        // // Was Player -> Tuning -> Pleasures lines (8 ... 25); the same key, so a value set there carries over.
+        // kawarpSlider(@"Lines", SGRKeyTunePleasuresLines, 8.0, 60.0, 1.0, 18.0, 1.0, @"%.0f", pleasuresBackdrop, refreshPleasures),
+        // Since 2026-12-11 16 lines always, one a band; Thickness takes Lines' place.
+        kawarpSlider(@"Thickness", SGRKeyPleasuresThickness, 1.0, 4.0, 0.1, 2.0, 100.0, @"%.1f×", pleasuresBackdrop, refreshPleasures),
         kawarpSlider(@"Rotation", SGRKeyPleasuresRotation, -180.0, 180.0, 1.0, 30.0, 1.0, @"%.0f°", pleasuresBackdrop, refreshPleasures),
     ];
 
@@ -628,11 +631,17 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                     @"background still. Animated and Visualiser use these where they show Fluid."),
         // SGNotedSection(@"Pleasures", pleasuresRows, @"Smooth runs at 120 frames a second on a ProMotion screen when highfpslib is "
         //             @"in the same build; it uses more battery and can warm the phone."),
-        SGNotedSection(@"Pleasures", pleasuresRows, @"Smooth runs at 120 frames a second on a ProMotion screen when highfpslib is "
-                    @"in the same build; it uses more battery and can warm the phone. More lines sit closer together and, "
-                    @"past 25, pass back more slowly (raise Speed to keep their pace). Rotation turns them: 0° lies level "
-                    @"with the newest at the bottom, 30° (the original) runs them from bottom left to top right, -30° from "
-                    @"bottom right to top left, 90° stands them upright, 180° turns them upside down."),
+        // SGNotedSection(@"Pleasures", pleasuresRows, @"Smooth runs at 120 frames a second on a ProMotion screen when highfpslib is "
+        //             @"in the same build; it uses more battery and can warm the phone. More lines sit closer together and, "
+        //             @"past 25, pass back more slowly (raise Speed to keep their pace). Rotation turns them: 0° lies level "
+        //             @"with the newest at the bottom, 30° (the original) runs them from bottom left to top right, -30° from "
+        //             @"bottom right to top left, 90° stands them upright, 180° turns them upside down."),
+        SGNotedSection(@"Pleasures", pleasuresRows, @"Each of the 16 lines is a band of the sound: the bass at the front, the "
+                    @"treble at the back. The middle of a line shows its band over the last second or so, the newest in the "
+                    @"middle, moving outward; Speed is how fast. Smooth runs at 120 frames a second on a ProMotion screen when "
+                    @"highfpslib is in the same build; it uses more battery and can warm the phone. Rotation turns the lines: "
+                    @"0° lies level with the bass at the bottom, 30° (the original) runs them from bottom left to top right, "
+                    @"-30° from bottom right to top left, 90° stands them upright, 180° turns them upside down."),
         SGNotedSection(@"Kawarp", kawarpRows, @"Kawarp domain warping and Kawase blur parameters. Tap the album thumbnail in the player to toggle its visibility."),
         SGNotedSection(@"Background opacity", blur, @"Lower opacity makes each background layer more transparent. "
                     @"Canvas and lyrics sliders reduce blur strength directly; at 0% the blur is fully transparent."),
@@ -669,17 +678,30 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
             kawarpSlider(@"Fill height", SGRKeyTuneFillHeight, 50.0, 90.0, 1.0, 68.0, 1.0, @"%.0f%%", always, refreshArtworkOpacity),
             kawarpSlider(@"Pleasures range", SGRKeyTunePleasuresRange, 30.0, 70.0, 1.0, 50.0, 1.0, @"%.0f dB", always, nil),
             kawarpSlider(@"Pleasures treble lift", SGRKeyTunePleasuresLift, 0.0, 6.0, 0.5, 3.0, 10.0, @"%.1f dB/oct", always, nil),
+            kawarpSlider(@"Pleasures punch", SGRKeyTunePleasuresPunch, 6.0, 24.0, 1.0, 12.0, 1.0, @"%.0f dB", always, nil),
+            kawarpSlider(@"Pleasures settle", SGRKeyTunePleasuresSettle, 1.0, 10.0, 0.5, 3.0, 10.0, @"%.1f dB/s", always, nil),
             kawarpSlider(@"Pleasures auto-hide", SGRKeyTuneAutoHide, 0.0, 15.0, 1.0, 5.0, 1.0, @"%.0f s", always, nil)],
                        // @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
                        // @"player next lays out. Once a value is settled it becomes the default and its row goes."),
                        // @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
                        // @"player next lays out. Fill height is how far down the screen the Fill background's cover reaches "
                        // @"before it fades (it was 62%). Once a value is settled it becomes the default and its row goes."),
+                       // @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
+                       // @"player next lays out. Fill height is how far down the screen the Fill background's cover reaches "
+                       // @"before it fades (it was 62%). Pleasures range is how far under the song's loudest moment a sound "
+                       // @"still lifts the lines: more shows quieter detail, less only the loudest. Treble lift raises the "
+                       // @"highs, such as hi-hats, against the bass. Pleasures auto-hide fades the player's controls over "
+                       // @"Pleasures after that many seconds without a touch while it plays (0 is off; never with VoiceOver, "
+                       // @"Switch Control or Low Power Mode on); a tap brings them back. "
+                       // @"Once a value is settled it becomes the default and its row goes."),
                        @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
                        @"player next lays out. Fill height is how far down the screen the Fill background's cover reaches "
-                       @"before it fades (it was 62%). Pleasures range is how far under the song's loudest moment a sound "
-                       @"still lifts the lines: more shows quieter detail, less only the loudest. Treble lift raises the "
-                       @"highs, such as hi-hats, against the bass. Pleasures auto-hide fades the player's controls over "
+                       @"before it fades (it was 62%). Each Pleasures line moves between its own band's recent loud and "
+                       @"quiet levels. Pleasures range is how far under the song's loudest moment a band can be and still "
+                       @"move its line: more shows quieter bands, less only the loudest. Treble lift makes the highs' lines, "
+                       @"such as hi-hats', bigger against the bass. Punch is the least change in loudness that takes a line "
+                       @"from bottom to top: less makes every line jump more. Settle is how fast a line gets back to full "
+                       @"movement after a quiet part. Pleasures auto-hide fades the player's controls over "
                        @"Pleasures after that many seconds without a touch while it plays (0 is off; never with VoiceOver, "
                        @"Switch Control or Low Power Mode on); a tap brings them back. "
                        @"Once a value is settled it becomes the default and its row goes."),

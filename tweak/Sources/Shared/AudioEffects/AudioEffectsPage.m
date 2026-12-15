@@ -151,7 +151,8 @@ static NSArray<SGDSPEffect *> *effects(void) {
             // slider(@"Thickness (FabFilter's Thickness)", SGKeyDSPReverbThickness, @"%"),
             // slider(@"Distance (FabFilter's Distance)", SGKeyDSPReverbDistance, @"%"),
             // slider(@"Width (FabFilter's Stereo Width)", SGKeyDSPReverbWidth, @"%"),
-            slider(@"Ducking (FabFilter's Ducking)", SGKeyDSPReverbDucking, @"%"),
+            // slider(@"Ducking (FabFilter's Ducking)", SGKeyDSPReverbDucking, @"%"),   // parked 2026-12-15: under music it kept the reverb down
+            slider(@"Reverb boost", SGKeyDSPReverbBoost, @" dB"),   // not a Pro-R knob: the reverb alone louder, 0 ... +12 dB
             // choice(@"Auto gate (FabFilter's Auto Gate)", SGKeyDSPReverbAutoGate, SGDSPOffOnNames()),
             // slider(@"Gate hold (FabFilter's Gate Hold)", SGKeyDSPReverbGateHold, @" ms"),
             // choice(@"Freeze (FabFilter's Freeze)", SGKeyDSPReverbFreeze, SGDSPOffOnNames()),

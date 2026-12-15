@@ -53,15 +53,21 @@ NSArray<NSString *> *SGRKawarpFrameRates(void);
 #define SGRKeyPleasuresSpeed @"spotifyglass.redesign.pleasures.speed"
 // The way the Pleasures lines lie, in degrees clockwise from level (-180 ... 180, 30 unset): 0 is the album cover's
 // (level, the newest at the bottom), 30 the script's tilt, 90 upright, 180 upside down. Its line count is
-// SGRKeyTunePleasuresLines, now a Pleasures setting (8 ... 60, 18 unset).
+// SGRKeyTunePleasuresLines, now a Pleasures setting (8 ... 60, 18 unset). (Since 2026-12-11: 16 lines always, the
+// bass band at the front, the bottom at 0.)
 #define SGRKeyPleasuresRotation @"spotifyglass.redesign.pleasures.rotation"
+// How wide the Pleasures lines are against the script's, in percent (100 ... 400, 200 unset). Since 2026-12-11 there
+// are always 16 lines, one a band, so this took the Lines slider's place.
+#define SGRKeyPleasuresThickness @"spotifyglass.redesign.pleasures.thickness"
 // Player -> Tuning (PlayerSettings.m): values still being tried on the phone. Each goes back to a constant once the
 // owner settles on it. Kawarp's tap beat in percent (0 off), Pleasures' line count (since 2026-12-09 a Pleasures
-// setting, Lines, on the same key), the playback row's extra side
+// setting, Lines, on the same key; parked 2026-12-11, 16 lines always), the playback row's extra side
 // inset in points, the fullscreen hold in ms, and the stems' Core ML engine (0 Neural Engine + GPU, 1 GPU only; read
 // by name in SCNetSeparator.swift, next time stems turn on).
 #define SGRKeyTuneTapBeat @"spotifyglass.tuning.tapBeat"
-#define SGRKeyTunePleasuresLines @"spotifyglass.tuning.pleasuresLines"   // moved to Player -> Pleasures -> Lines (key kept)
+// #define SGRKeyTunePleasuresLines @"spotifyglass.tuning.pleasuresLines"   // moved to Player -> Pleasures -> Lines (key kept)
+// Parked 2026-12-11: 16 lines always, one a band (PlayerPleasures.m). Kept defined for the parked rows that name it.
+#define SGRKeyTunePleasuresLines @"spotifyglass.tuning.pleasuresLines"
 #define SGRKeyTuneControlsInset @"spotifyglass.tuning.controlsInset"
 #define SGRKeyTuneFullscreenHold @"spotifyglass.tuning.fullscreenHold"
 #define SGRKeyTuneStemsEngine @"spotifyglass.tuning.stemsEngine"
@@ -70,6 +76,11 @@ NSArray<NSString *> *SGRKawarpFrameRates(void);
 // lift in tenths of a dB an octave above 1 kHz (0 ... 60, 30 unset).
 #define SGRKeyTunePleasuresRange @"spotifyglass.tuning.pleasuresRange"
 #define SGRKeyTunePleasuresLift @"spotifyglass.tuning.pleasuresLift"
+// Since 2026-12-15 each Pleasures line moves between its own band's recent loud and quiet levels (the two above then
+// set how big a line may get): Punch is the least dB between them (6 ... 24, 12 unset; less makes a line jump more),
+// Settle how fast the quiet level rises after a quiet part, in tenths of a dB a second (10 ... 100, 30 unset).
+#define SGRKeyTunePleasuresPunch @"spotifyglass.tuning.pleasuresPunch"
+#define SGRKeyTunePleasuresSettle @"spotifyglass.tuning.pleasuresSettle"
 // Seconds without a touch before the player's controls fade over Pleasures (PlayerGestures.x); 0 is off, 5 unset.
 #define SGRKeyTuneAutoHide @"spotifyglass.tuning.autoHide"
 // Fades the controls over Pleasures once that long has passed without a touch, or brings them back when it no longer

@@ -32,7 +32,8 @@ static const SGDSPNumberKey kNumbers[] = {
     {SGKeyDSPReverbStyle,       {0, 2, 0, 1}},       // Modern
     {SGKeyDSPReverbThickness,   {0, 100, 0, 1}},
     {SGKeyDSPReverbPredelay,    {0, 500, 0, 1}},
-    {SGKeyDSPReverbDucking,     {0, 100, 0, 1}},
+    {SGKeyDSPReverbDucking,     {0, 100, 0, 1}},     // parked 2026-12-15 (fixed 0 in AudioEffects.x); old settings still read
+    {SGKeyDSPReverbBoost,       {0, 12, 0, 0.5}},    // dB on the reverb alone (2026-12-15); 0 adds nothing
     {SGKeyDSPReverbAutoGate,    {0, 1, 0, 1}},
     {SGKeyDSPReverbGateHold,    {0, 2000, 150, 10}},
     {SGKeyDSPReverbFreeze,      {0, 1, 0, 1}},
@@ -124,7 +125,8 @@ static NSArray<NSString *> *reverbParamKeys(void) {
         keys = @[SGKeyDSPReverbSpace, SGKeyDSPReverbDecayRate, SGKeyDSPReverbBrightness,
                  SGKeyDSPReverbCharacter, SGKeyDSPReverbDistance, SGKeyDSPReverbWidth, SGKeyDSPReverbAmount,
                  SGKeyDSPReverbStyle, SGKeyDSPReverbThickness, SGKeyDSPReverbPredelay, SGKeyDSPReverbDucking,
-                 SGKeyDSPReverbAutoGate, SGKeyDSPReverbGateHold];
+                 SGKeyDSPReverbAutoGate, SGKeyDSPReverbGateHold,
+                 SGKeyDSPReverbBoost];   // since 2026-12-15; a preset saved before has none and leaves it as it is
     });
     return keys;
 }

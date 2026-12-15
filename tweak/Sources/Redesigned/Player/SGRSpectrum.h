@@ -20,11 +20,14 @@ enum { SGRSpectrumBands = 24 };
 // // magnitudes smoothed over time by 0.8, then -100 ... -30 dB onto 0 ... 1.
 // enum { SGRSpectrumLinearPoints = 96 };
 // The Pleasures background's view of the same analysis (PlayerPleasures.m): points from 40 Hz to 16 kHz spaced evenly
-// in pitch (about 4.6 an octave), each the loudest bin from it to the next (at least one bin, so the low points,
+// in pitch (about 4.6 an octave at 40; 1.85 at 16), each the loudest bin from it to the next (at least one bin, so the low points,
 // narrower than a bin, still read something; neighbours there can read the same bin), in dB: about -1.8 dB for a full
 // scale sine on a bin's middle, SGRSpectrumFloor the least. A rise shows at once; a fall lets go by 0.8 of the
 // magnitude an analysis (Web Audio's smoothing, about a tenth of a second).
-enum { SGRSpectrumPitchPoints = 40 };
+// enum { SGRSpectrumPitchPoints = 40 };
+// Since 2026-12-11 there are 16, one for each Pleasures line, about half an octave each; each reads its own bins (the
+// lowest two read one to three bins each, by the rate; by about 32 the bass ones would share bins with neighbours).
+enum { SGRSpectrumPitchPoints = 16 };
 // What a band reads with nothing in it, and the least SGRSpectrumRead hands out.
 #define SGRSpectrumFloor (-100.0f)
 

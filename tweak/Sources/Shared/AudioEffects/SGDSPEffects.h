@@ -39,7 +39,8 @@ typedef struct {
     int style;          // 0 Modern, 1 Vintage, 2 Plate
     double thickness;   // %, 0 ... 100: density and saturation
     double predelay;    // ms, 0 ... 500
-    double ducking;     // %, 0 ... 100: the reverb steps back while the dry sound plays
+    double ducking;     // %, 0 ... 100: the reverb steps back while the dry sound plays (parked 2026-12-15: fixed 0)
+    double boost;       // dB, 0 ... 12: the reverb alone made louder (since 2026-12-15, in Ducking's place)
     bool autoGate;      // the reverb is cut when the dry sound stops
     double gateHold;    // ms, 0 ... 2000, how long the gate waits
     bool freeze;        // the reverb holds what it has, for good, and takes no more

@@ -335,7 +335,8 @@ static void applyEffect(SGDSPEngine *engine, NSString *effect) {
         what = [NSString stringWithFormat:@"Liveprog %@%@%@", onOff(on), on ? @", " : @"", on ? [NSString stringWithFormat:@"%@ compiled in %.0f ms",
                 path.lastPathComponent, (CFAbsoluteTimeGetCurrent() - start) * 1000] : @""];
     } else if ([effect isEqualToString:SGKeyDSPReverb]) {
-        // Owner's choice: only Space, Decay rate, Predelay and Mix (plus Style and Ducking to try) are set by hand. The rest are
+        // Owner's choice: only Space, Decay rate, Predelay, Mix and Reverb boost (plus Style to try) are set by hand; Ducking
+        // was parked on 2026-12-15 (under music that never stops it kept the reverb down) and Reverb boost took its place. The rest are
         // fixed here, not from storage, so a preset or an old setting cannot bring them back; their sliders are hidden
         // in AudioEffectsPage.m. Values as in the owner's Pro-R: knobs centred, Character a little under, Width 75 %.
         // To give one back, restore its SGDSPNumber line (kept below) and its row.
@@ -351,7 +352,8 @@ static void applyEffect(SGDSPEngine *engine, NSString *effect) {
         params.style = (int)SGDSPNumber(SGKeyDSPReverbStyle);
         params.thickness = 0;    // SGDSPNumber(SGKeyDSPReverbThickness)
         params.predelay = SGDSPNumber(SGKeyDSPReverbPredelay);
-        params.ducking = SGDSPNumber(SGKeyDSPReverbDucking);
+        params.ducking = 0;      // SGDSPNumber(SGKeyDSPReverbDucking): parked 2026-12-15
+        params.boost = SGDSPNumber(SGKeyDSPReverbBoost);
         params.autoGate = false; // SGDSPNumber(SGKeyDSPReverbAutoGate) > 0.5
         params.gateHold = SGDSPNumber(SGKeyDSPReverbGateHold);
         params.freeze = false;   // SGDSPNumber(SGKeyDSPReverbFreeze) > 0.5
@@ -359,10 +361,10 @@ static void applyEffect(SGDSPEngine *engine, NSString *effect) {
         params.postBandCount = SGDSPReverbBands(SGKeyDSPReverbPostEQ, params.postBands);
         SGDSPEngineSetReverb(engine, on, params);
         what = [NSString stringWithFormat:@"reverb %@: space %.1fs, decay %.0f%%, bright %+.0f%%, char %.0f%%, dist %.0f%%, width %.0f%%, mix %.0f%%, "
-                                          @"%@, thickness %.0f%%, predelay %.0f ms, ducking %.0f%%, gate %@, freeze %@, %d decay bands, %d post bands",
+                                          @"%@, thickness %.0f%%, predelay %.0f ms, ducking %.0f%%, boost %+.1f dB, gate %@, freeze %@, %d decay bands, %d post bands",
                 onOff(on), params.space, params.decayRate, params.brightness, params.character,
                 params.distance, params.width, params.amount, choice(SGDSPReverbStyleNames(), SGKeyDSPReverbStyle), params.thickness,
-                params.predelay, params.ducking, onOff(params.autoGate), onOff(params.freeze), params.decayBandCount, params.postBandCount];
+                params.predelay, params.ducking, params.boost, onOff(params.autoGate), onOff(params.freeze), params.decayBandCount, params.postBandCount];
     } else if ([effect isEqualToString:SGKeyDSPStereoWide]) {
         double level = SGDSPNumber(SGKeyDSPStereoWideLevel);
         SGDSPEngineSetStereoWide(engine, on, level);

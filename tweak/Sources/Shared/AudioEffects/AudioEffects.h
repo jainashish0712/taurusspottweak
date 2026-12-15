@@ -52,7 +52,8 @@
 #define SGKeyDSPReverbStyle             @"spotifyglass.dsp.reverb.style"        // SGDSPReverbStyleNames index
 #define SGKeyDSPReverbThickness         @"spotifyglass.dsp.reverb.thickness"    // percent, density and saturation
 #define SGKeyDSPReverbPredelay          @"spotifyglass.dsp.reverb.predelay"     // ms, 0 ... 500
-#define SGKeyDSPReverbDucking           @"spotifyglass.dsp.reverb.ducking"      // percent, the reverb steps back under the music
+#define SGKeyDSPReverbDucking           @"spotifyglass.dsp.reverb.ducking"      // percent, the reverb steps back (parked 2026-12-15)
+#define SGKeyDSPReverbBoost             @"spotifyglass.dsp.reverb.boost"        // dB, 0 ... 12: reverb alone louder; ours, not Pro-R's
 #define SGKeyDSPReverbAutoGate          @"spotifyglass.dsp.reverb.gate"         // 0 off, 1 on: cut when the music stops
 #define SGKeyDSPReverbGateHold          @"spotifyglass.dsp.reverb.gatehold"     // ms, 0 ... 2000
 #define SGKeyDSPReverbFreeze            @"spotifyglass.dsp.reverb.freeze"       // 0 off, 1 on; not kept with presets

@@ -1,7 +1,22 @@
 // Player redesign: the Pleasures background, a port of the owner's Unknown Pleasures WebGL visualizer
 // (unknown_pleasures_webgl.js). Twenty-five lines of the spectrum stacked in perspective and turned 30 degrees, the
 // newest at the front, each a thick soft-edged ribbon in the cover's colour (older lines more saturated), with a bloom
-// over them. Here the count (8 ... 60) and the turn are Player -> Pleasures' Lines and Rotation.
+// over them. Here the turn is Player -> Pleasures' Rotation (and until 2026-12-11 the count, 8 ... 60, was its Lines;
+// "newest at the front" and "older lines" above are the script's, not this file's since then).
+//
+// Since 2026-12-11 each line is a band of the sound instead of a moment of all of it: 16 lines, one for each of
+// SGRSpectrum's 16 pitch points (40 Hz to 16 kHz, about half an octave each), the bass at the front and the treble at
+// the back, so a kick moves the front lines, a voice the middle ones and the cymbals the back ones, each in its own
+// rhythm. A line's middle half is its band's last kHistory levels (about a second at Speed 100 %), the newest in the
+// middle and older ones out to either side, so each band's sound ripples outward; its outer quarters lie flat. The
+// lines stay where they are; Speed is how fast the ripples move out, Thickness how wide the lines are, Rotation the
+// turn. What follows about pitch points along a line and lines passing back describes it before then.
+//
+// Since 2026-12-15 a line moves between its own band's recent loud and quiet levels (Player -> Tuning's Punch the
+// least dB between them, Settle how fast the quiet level rises), so a kick takes the front line from bottom to top; on
+// one scale shared by all (until then) a band's swing was a small slice of 50 dB and every line sat high and barely
+// moved. How big a line may get is still its band against the song's loudest (Range, treble lift), so the bass stays
+// bigger than the treble and spill from a neighbour's instrument stays small.
 //
 // // The sound is SGRSpectrum's linear points (SGRSpectrumReadLinear), read as Web Audio's getByteFrequencyData reads.
 // The sound is SGRSpectrum's pitch points (SGRSpectrumReadPitch, 40 Hz to 16 kHz evenly in pitch), not the script's
@@ -39,10 +54,13 @@
 
 enum {
     // kMostLines = 25,                                // the script's count; Player -> Tuning picks 8 ... 25, 18 default
-    kMostLines = 60,                                   // Player -> Pleasures -> Lines picks 8 ... 60, 18 default
-    kScriptLines = 25,                                 // the script's count, which the push rate is set against
+    // kMostLines = 60,                                // Player -> Pleasures -> Lines picks 8 ... 60, 18 default
+    // kScriptLines = 25,                              // the script's count, which the push rate is set against
+    kMostLines = SGRSpectrumPitchPoints,               // 16, one line a band
+    kHistory = 40,                                     // a band's last levels kept, one a push (about a second)
     // kPoints = SGRSpectrumLinearPoints,              // points a line
-    kPoints = 4 * SGRSpectrumPitchPoints,              // points a line: each pitch point once either side of the middle
+    // kPoints = 4 * SGRSpectrumPitchPoints,           // points a line: each pitch point once either side of the middle
+    kPoints = 4 * kHistory,                            // points a line: each level kept once either side of the middle
     kEase = 4,                                         // points over which the top pitch point eases into the flat ends
     kFloatsPerLine = (kPoints - 1) * 6 * 3,            // two triangles a segment, x y edge a vertex
     kInFlight = 3,
@@ -53,12 +71,14 @@ enum {
 // The turn is Player -> Pleasures -> Rotation now (SGRKeyPleasuresRotation), the script's 30 degrees unset.
 static const float kDepth = 2, kGlowIntensity = 5;
 static const NSInteger kDefaultRotation = 30;
-// PROPAGATION_SPEED 0.7 at 60 frames a second for the script's 25 lines, slowed in step with fewer: they sit further
+// Until 2026-12-11: PROPAGATION_SPEED 0.7 at 60 frames a second for the script's 25 lines, slowed in step with fewer: they sit further
 // apart, so they would otherwise cross the screen faster than the script's did. With more it stays at the script's:
 // the sound is analysed about 43 times a second (SGRSpectrum.m), so pushing faster would draw neighbours alike; more
 // lines sit closer and pass back more slowly instead (Speed can still push them faster).
+// Since 2026-12-11 the lines no longer pass back (each is a band), so this is how many levels a second each band's
+// ripple moves out by, about one an analysis.
 static const double kLinesPerSecond = 0.7 * 60;
-static const int kDefaultLines = 18;
+// static const int kDefaultLines = 18;
 // The script drew in canvas pixels, amplitude 200 and width 8 at the front; those read as tuned for a 1080p canvas,
 // so lengths scale with the scene's size against one that size (kReferenceSize: the script's `size` at 1920 x 1080).
 static const float kReferenceSize = 2400;
@@ -68,6 +88,9 @@ static const double kKickFall = 0.15;
 static const float kPeakFall = 4;
 // No new analysis for this long reads as silence (a gap between songs, a stall), so the lines go flat, not frozen.
 static const double kStale = 0.3;
+// A band's quiet level stays within this many Punches under its top, so after a quiet part (an intro, a gap) a line
+// moves fully again within a few seconds instead of creeping back at Settle's rate from far below.
+static const float kQuietMostUnder = 2;
 
 static NSString *const kShaderSource = @
 "#include <metal_stdlib>\n"
@@ -169,6 +192,9 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
 
 @interface SGRPleasuresView : UIView <SGPlayerStateObserver>
 @property (nonatomic, readonly) BOOL blurred;
+// The screen's height in points: the view runs on past it (the field's bleed), and the lines are laid out over the
+// screen's part, as the Visualiser background's shapes are. 0: the whole view (the settings preview).
+@property (nonatomic) CGFloat screenHeight;
 - (void)setBlurred:(BOOL)blurred animated:(BOOL)animated;
 - (void)appear:(BOOL)animated;
 - (void)disappear:(void (^)(void))done;
@@ -186,12 +212,16 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     dispatch_semaphore_t _inFlight;
     id<MTLTexture> _scene, _glowA, _glowB;
 
-    // The history: _lines lines of kPoints, a ring; _newest is where the last push went.
-    float _history[kMostLines][kPoints];
+    // // The history: _lines lines of kPoints, a ring; _newest is where the last push went.
+    // float _history[kMostLines][kPoints];
+    // The history: each band's last kHistory levels (0 ... 1), a ring; _newest is where the last push went.
+    float _history[kMostLines][kHistory];
     float _pShape[kPoints];   // a point's weight: 1 over the middle half, easing to 0 into the flat ends
-    int _pointOf[kPoints];    // the pitch point a line point shows
+    // int _pointOf[kPoints];    // the pitch point a line point shows
+    int _pointOf[kPoints];    // a line point's distance out from the middle, as an age (buildLines reads one older)
     float _octaves[SGRSpectrumPitchPoints];   // each pitch point's octaves above 1 kHz (below it, negative)
     float _peak;              // the top, in dB lifted
+    float _bandTop[kMostLines], _bandQuiet[kMostLines];   // since 2026-12-15: each band's recent loud and quiet, dB lifted
     uint64_t _generation;     // the last analysis read, and when it was new
     CFTimeInterval _heard;
     int _lines, _newest;
@@ -243,14 +273,24 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     // }
     // The middle half: the pitch points out from the middle both ways, lowest innermost. Past the top one, the line
     // eases down over kEase points and lies flat to its end.
+    // for (int i = 0; i < kPoints; i++) {
+    //     int out = i < kPoints / 2 ? kPoints / 2 - 1 - i : i - kPoints / 2;   // 0 beside the middle, rising outward
+    //     _pointOf[i] = MIN(out, SGRSpectrumPitchPoints - 1);
+    //     _pShape[i] = out < SGRSpectrumPitchPoints ? 1 : fmaxf(0, 1 - (float)(out - (SGRSpectrumPitchPoints - 1)) / kEase);
+    // }
+    // Since 2026-12-11 the middle half is the band's last levels out from the middle both ways, the newest innermost.
+    // Past the oldest, the line eases down over kEase points and lies flat to its end.
     for (int i = 0; i < kPoints; i++) {
         int out = i < kPoints / 2 ? kPoints / 2 - 1 - i : i - kPoints / 2;   // 0 beside the middle, rising outward
-        _pointOf[i] = MIN(out, SGRSpectrumPitchPoints - 1);
-        _pShape[i] = out < SGRSpectrumPitchPoints ? 1 : fmaxf(0, 1 - (float)(out - (SGRSpectrumPitchPoints - 1)) / kEase);
+        // _pointOf[i] = MIN(out, kHistory - 1);
+        _pointOf[i] = MIN(out, kHistory - 2);   // buildLines reads one push older (age + 1), so the ring still holds it
+        _pShape[i] = out < kHistory ? 1 : fmaxf(0, 1 - (float)(out - (kHistory - 1)) / kEase);
     }
     for (int i = 0; i < SGRSpectrumPitchPoints; i++) _octaves[i] = (float)log2(SGRSpectrumPitchHz(i) / 1000);
     _peak = SGRSpectrumFloor;
-    _lines = kDefaultLines;
+    [self forgetBands];
+    // _lines = kDefaultLines;
+    _lines = kMostLines;
     [self setColour:simd_make_float3(0.9f, 0.9f, 0.95f)];
 
     _lyricsBlur = [[UIVisualEffectView alloc] initWithEffect:nil];
@@ -352,7 +392,8 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
 
 #pragma mark - colour
 
-// The script's palette: the colour at the front, more saturated toward the back (3 x at the oldest).
+// The script's palette: the colour at the front, more saturated toward the back (3 x at the oldest; since 2026-12-11
+// the back line is the treble band's).
 - (void)setColour:(simd_float3)rgb {
     _colour = rgb;
     float gray = 0.299f * rgb.x + 0.587f * rgb.y + 0.114f * rgb.z;
@@ -504,6 +545,9 @@ static UIColor *vividColour(UIImage *image) {
             float old[SGRSpectrumPitchPoints];
             _generation = SGRSpectrumReadPitch(old);
             _heard = 0;
+            // So are the rings' last levels (since 2026-12-11): without this they rippled on out for a second.
+            memset(_history, 0, sizeof _history);
+            [self forgetBands];   // and the bands' loud and quiet levels (since 2026-12-15)
         }
         float most = SGRReduceMotion() ? 15 : _lyricsRequested ? 30 : SGEnabled(SGRKeyPleasuresSmooth) ? 120 : 60;
         _link.preferredFrameRateRange = CAFrameRateRangeMake(most / 2, most, most);
@@ -522,10 +566,19 @@ static UIColor *vividColour(UIImage *image) {
 //     for (int i = 0; i < kPoints; i++) _history[_newest][i] = points[i] * _pShape[i];
 // }
 
+// The bands' loud and quiet levels start from nothing: the first sound sets them (pushLine's quiet-level rule keeps the
+// first span to 2 Punches).
+- (void)forgetBands {
+    for (int band = 0; band < kMostLines; band++) _bandTop[band] = _bandQuiet[band] = SGRSpectrumFloor;
+}
+
 // A new line from the pitch points at `now`, `interval` seconds after the last: each point lifted, then as tall as it
-// is loud between the top and the floor (Player -> Tuning's range under it).
+// is loud between the top and the floor (Player -> Tuning's range under it). Since 2026-12-11 it is a new level for
+// each band's ring instead (the bands are the pitch points; one top for all, so the bass stays bigger than the treble).
+// Since 2026-12-15 that shared top only sets how big a band's line may get; it moves against the band's own levels.
 - (void)pushLine:(double)interval at:(CFTimeInterval)now {
-    _newest = (_newest + 1) % _lines;
+    // _newest = (_newest + 1) % _lines;
+    _newest = (_newest + 1) % kHistory;
     float db[SGRSpectrumPitchPoints];
     uint64_t generation = SGRSpectrumReadPitch(db);
     if (generation != _generation) {
@@ -544,8 +597,32 @@ static UIColor *vividColour(UIImage *image) {
     float least = SGRSpectrumFloor + range + 4 * lift;
     _peak = fmaxf(least, fmaxf(loudest, _peak - kPeakFall * (float)interval));
     float bottom = _peak - range;
-    for (int i = 0; i < kPoints; i++) {
-        _history[_newest][i] = fminf(1, fmaxf(0, (lifted[_pointOf[i]] - bottom) / range)) * _pShape[i];
+    // for (int i = 0; i < kPoints; i++) {
+    //     _history[_newest][i] = fminf(1, fmaxf(0, (lifted[_pointOf[i]] - bottom) / range)) * _pShape[i];
+    // }
+    // for (int band = 0; band < kMostLines; band++) {
+    //     _history[band][_newest] = fminf(1, fmaxf(0, (lifted[band] - bottom) / range));
+    // }
+    // Found 2026-12-15 with four real songs through a copy of this code: on that one 50 dB scale a band's swing was a
+    // small slice of it, so every line sat at 60 ... 80 % and its shape changed by about a tenth (a 55 Hz kick moved
+    // the front line through 36 % of its height). Now each line moves between its band's own recent loud level (falling
+    // as the shared top does) and quiet level (rising at Settle's rate), at least Punch apart, times how loud its band
+    // is against the song's loudest on the shared scale: a band Range under it stays flat, so a neighbour's spill stays
+    // small and the bass stays bigger than the treble. A band under the shared floor draws nothing (as on the old
+    // scale): without that, once the sound stopped each band's top sank toward its floor reading and the line rose
+    // again for seconds (found by a review the same day: up to a fifth of its height at Punch 24, Range 30).
+    float punch = (float)MIN(24, MAX(6, SGInt(SGRKeyTunePleasuresPunch, 12)));
+    float settle = (float)(MIN(100, MAX(10, SGInt(SGRKeyTunePleasuresSettle, 30))) / 10.0);
+    for (int band = 0; band < kMostLines; band++) {
+        float level = lifted[band];
+        _bandTop[band] = fmaxf(level, _bandTop[band] - kPeakFall * (float)interval);
+        _bandQuiet[band] = fminf(level, _bandQuiet[band] + settle * (float)interval);
+        _bandQuiet[band] = fmaxf(_bandQuiet[band], _bandTop[band] - kQuietMostUnder * punch);
+        float span = fmaxf(punch, _bandTop[band] - _bandQuiet[band]);   // >= 6 dB: never divides by 0
+        float own = fminf(1, fmaxf(0, (level - (_bandTop[band] - span)) / span));
+        float most = fminf(1, fmaxf(0, (_bandTop[band] - bottom) / range));
+        // _history[band][_newest] = own * most;
+        _history[band][_newest] = level > bottom ? own * most : 0;
     }
 }
 
@@ -566,18 +643,20 @@ static UIColor *vividColour(UIImage *image) {
     double dt = _lastFrameTime ? MIN(now - _lastFrameTime, 0.1) : link.duration;
     _lastFrameTime = now;
 
-    // Player -> Pleasures -> Lines: a new count starts the history afresh, its palette ramped to it.
-    int lines = (int)MIN(kMostLines, MAX(8, SGInt(SGRKeyTunePleasuresLines, kDefaultLines)));
-    if (lines != _lines) {
-        _lines = lines;
-        _newest = 0;
-        memset(_history, 0, sizeof _history);
-        [self setColour:_colour];
-    }
+    // // Player -> Pleasures -> Lines: a new count starts the history afresh, its palette ramped to it.
+    // int lines = (int)MIN(kMostLines, MAX(8, SGInt(SGRKeyTunePleasuresLines, kDefaultLines)));
+    // if (lines != _lines) {
+    //     _lines = lines;
+    //     _newest = 0;
+    //     memset(_history, 0, sizeof _history);
+    //     [self setColour:_colour];
+    // }
+    // (Since 2026-12-11 a line is a band, so there are always kMostLines.)
     double speed = MAX(0.1, SGInt(SGRKeyPleasuresSpeed, 100) / 100.0);
     // _sincePush += dt * kLinesPerSecond * _lines / kMostLines * speed;
     // double pushesPerSecond = kLinesPerSecond * _lines / kMostLines * speed;
-    double pushesPerSecond = kLinesPerSecond * MIN(_lines, kScriptLines) / kScriptLines * speed;
+    // double pushesPerSecond = kLinesPerSecond * MIN(_lines, kScriptLines) / kScriptLines * speed;
+    double pushesPerSecond = kLinesPerSecond * speed;   // levels a second each ripple moves out by
     _sincePush += dt * pushesPerSecond;
     while (_sincePush >= 1) {
         _sincePush -= 1;
@@ -669,44 +748,76 @@ static UIColor *vividColour(UIImage *image) {
 }
 
 // The script's perspective: lines from the horizon (back) to the front, smaller and closer together toward the back,
-// the whole turned by Rotation about the middle (the bounds the turned scene must cover grow to fit any angle). Line i
+// the whole turned by Rotation about the middle (the bounds the turned scene must cover grow to fit any angle; since
+// 2026-12-11 the middle is the screen's, and the stack fits through it). Line i
 // of the palette is the i-th oldest. Positions are fixed, as the
-// script's; a line's shape eases toward the newer line's by the share of the way to the next push.
+// script's; a line's shape eases toward the newer line's by the share of the way to the next push. (Since 2026-12-11
+// line i is band _lines - 1 - i, and the easing runs along the line: see below.)
 - (void)buildLines:(float *)out width:(float)width height:(float)height starts:(size_t *)starts counts:(size_t *)counts {
     // const float cosR = cosf(kRotation), sinR = sinf(kRotation);
     const float rotation = (float)(MIN(180, MAX(-180, SGInt(SGRKeyPleasuresRotation, kDefaultRotation))) * M_PI / 180);
     const float cosR = cosf(rotation), sinR = sinf(rotation);
-    const float size = fmaxf(fabsf(width * cosR) + fabsf(height * sinR), fabsf(width * sinR) + fabsf(height * cosR)) * 1.15f;
+    // The screen's part of the view, in pixels. The view runs the field's kBleed.bottom (600 pt) past the screen, as
+    // Kawarp's does, and was laid out whole: its middle sat 300 pt under the screen's, and on a 393 x 852 pt screen at
+    // 30 degrees only 4 or 5 of 16 lines (by two scripts) had their middles on it. Laid out over the screen's height instead (the lines
+    // still draw on past it, for a scroll to show). Found 2026-12-11.
+    const float visible = _screenHeight > 0 && self.bounds.size.height > 0
+        ? fminf(height, (float)(_screenHeight * height / self.bounds.size.height)) : height;
+    // const float size = fmaxf(fabsf(width * cosR) + fabsf(height * sinR), fabsf(width * sinR) + fabsf(height * cosR)) * 1.15f;
+    const float size = fmaxf(fabsf(width * cosR) + fabsf(visible * sinR), fabsf(width * sinR) + fabsf(visible * cosR)) * 1.15f;
     const float unit = size / kReferenceSize;
     // A line's length follows the screen's own extent along it, as the stack does across it: lying level (0 or 180
     // degrees) the larger bound made the front lines four screens wide, and half of them lost their highs off the
     // sides. At the script's 30 degrees it is about a fifth shorter, so more lines show every pitch.
-    const float along = (fabsf(width * cosR) + fabsf(height * sinR)) * 1.15f;
+    // const float along = (fabsf(width * cosR) + fabsf(height * sinR)) * 1.15f;
+    const float along = (fabsf(width * cosR) + fabsf(visible * sinR)) * 1.15f;
     // const float horizonY = size * 0.05f, frontY = size * 0.9f, totalH = frontY - horizonY;
     // The lines stack across the screen's own depth at this angle, not the larger of its two: the same in portrait up
     // to 45 degrees off level (or off upside down), but stood upright the stack spanned the screen's height across
     // its width, and only a third of the lines were on it.
-    const float stack = (fabsf(width * sinR) + fabsf(height * cosR)) * 1.15f;
+    // const float stack = (fabsf(width * sinR) + fabsf(height * cosR)) * 1.15f;
+    // Since 2026-12-11 each line is a band, so none may be lost: the stack is 0.9 of the screen's own width through
+    // its middle at this angle (not its bounding box's, which put the back line's middle off the right edge at 30
+    // degrees), so every line's middle, and a full bump on it, is on the screen at any turn (checked every 15 degrees).
+    const float stack = fminf(width / fmaxf(fabsf(sinR), 1e-6f), visible / fmaxf(fabsf(cosR), 1e-6f)) * 0.9f;
     const float horizonY = stack * 0.05f, frontY = stack * 0.9f, totalH = frontY - horizonY;
     const float B = totalH / (1 - 1 / (1 + kDepth)), A = frontY - B;
     // const float cx = width / 2, cy = height / 2, offset = -size / 2;
-    const float cx = width / 2, cy = height / 2, offset = -size / 2, stackOffset = -stack / 2;
+    // const float cx = width / 2, cy = height / 2, offset = -size / 2, stackOffset = -stack / 2;
+    const float cx = width / 2, cy = visible / 2, offset = -size / 2, stackOffset = -stack / 2;
     const float slide = (float)_sincePush;
     simd_float2 points[kPoints];
     size_t at = 0;
+    // Player -> Pleasures -> Thickness: 1 ... 4 times the script's width (2 unset).
+    const float thick = (float)(MIN(400, MAX(100, SGInt(SGRKeyPleasuresThickness, 200))) / 100.0);
     for (int i = _lines - 1; i >= 0; i--) {
-        // i = _lines - 1 is the newest (front), 0 the oldest (back).
-        const float *line = _history[(_newest + 1 + i) % _lines];
-        // The shape this line takes at the next push: the newer line's. The newest holds its own until then.
-        const float *next = i < _lines - 1 ? _history[(_newest + 2 + i) % _lines] : line;
+        // // i = _lines - 1 is the newest (front), 0 the oldest (back).
+        // const float *line = _history[(_newest + 1 + i) % _lines];
+        // // The shape this line takes at the next push: the newer line's. The newest holds its own until then.
+        // const float *next = i < _lines - 1 ? _history[(_newest + 2 + i) % _lines] : line;
+        // i = _lines - 1 is the front, 0 the back; line i is band _lines - 1 - i, so the bass is at the front.
+        const float *ring = _history[_lines - 1 - i];
         // float p = 1 - ((float)i - slide) / (_lines - 1);   // slid the lines themselves: drift up in a steady sound
         float p = 1 - (float)i / (_lines - 1);
         float z = 1 + p * kDepth, scale = 1 / z, y = A + B / z;
         // float lw = size * scale * 1.5f, margin = (size - lw) * 0.5f, amp = 200 * scale * unit;
         float lw = along * scale * 1.5f, margin = (size - lw) * 0.5f, amp = 200 * scale * unit;
-        float thickness = fmaxf(1, (8 * scale + _kick * 3) * unit) / 2;
+        // float thickness = fmaxf(1, (8 * scale + _kick * 3) * unit) / 2;
+        // No kick here now: it swelled every line at once, and the bass line shows the kick itself.
+        float thickness = fmaxf(1, 8 * scale * thick * unit) / 2;
         for (int j = 0; j < kPoints; j++) {
-            float level = line[j] + (next[j] - line[j]) * slide;
+            // float level = line[j] + (next[j] - line[j]) * slide;
+            // The level `age` pushes old, easing toward the one a push newer until the next push moves it out here,
+            // so the ripple flows outward; the middle (age 0) held the newest, which made it jump (the lines below).
+            // int age = _pointOf[j];
+            // float older = ring[(_newest - age + kHistory) % kHistory];
+            // float newer = age ? ring[(_newest - age + 1 + kHistory) % kHistory] : older;
+            // One push behind, so the middle eases too (toward the newest) instead of jumping 42 times a second: a
+            // point `out` from the middle shows age out + 1 easing toward age out (24 ms late at Speed 100 %).
+            int age = _pointOf[j] + 1;   // 1 ... kHistory - 1 (_pointOf stops at kHistory - 2)
+            float older = ring[(_newest - age + kHistory) % kHistory];
+            float newer = ring[(_newest - age + 1 + kHistory) % kHistory];
+            float level = (older + (newer - older) * slide) * _pShape[j];
             // float rx = margin + (float)j / (kPoints - 1) * lw + offset, ry = y - level * amp + offset;
             float rx = margin + (float)j / (kPoints - 1) * lw + offset, ry = y - level * amp + stackOffset;
             points[j] = simd_make_float2(rx * cosR - ry * sinR + cx, rx * sinR + ry * cosR + cy);
@@ -741,6 +852,7 @@ static void layOutPleasures(SGRArtworkField *field) {
     CGFloat screen = field.window.bounds.size.height ?: size.height;
     CGRect frame = CGRectMake(0, 0, size.width, MAX(size.height, screen) + field.bleed.bottom);
     if (!CGRectEqualToRect(sg_pleasuresView.frame, frame)) sg_pleasuresView.frame = frame;
+    if (sg_pleasuresView.screenHeight != screen) sg_pleasuresView.screenHeight = screen;   // the lines lie over this
 }
 
 void SGRPlayerPleasuresUpdate(void) {

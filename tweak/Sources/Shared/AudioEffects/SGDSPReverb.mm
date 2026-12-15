@@ -2,7 +2,8 @@
 // Pro-R's controls: Space steplessly over 14 room models, Decay Rate, Brightness, Character, Distance, Width, a
 // Decay Rate EQ inside its delay network and a Post EQ. This file only maps the settings (AudioEffects.h) onto
 // Geode's parameters and does the dry/wet mix, so the Post EQ can keep the reverb's loudness even, as Pro-R's does
-// and Geode's does not. Geode allocates only when made (setSampleRate); its process() does not.
+// and Geode's does not. Since 2026-12-15 it also adds Reverb boost (the reverb alone up to 12 dB louder), which Pro-R
+// has not. Geode allocates only when made (setSampleRate); its process() does not.
 // The earlier reverb on sndfilter is parked in SGDSPReverbSndfilter.m.
 // By path, so no build needs an include flag for it; third-party code, so its warnings are not ours (-Werror).
 #pragma clang diagnostic push
@@ -99,7 +100,10 @@ static void apply(SGDSPReverb *r, const SGDSPReverbParams &s) {
         double hz = 20 * std::pow(1000.0, (double)k / (kCurvePoints - 1));
         power += std::norm(r->engine.postResponseAt((float)hz));
     }
-    r->compensation = (float)clampd(1 / std::sqrt(std::fmax(power / kCurvePoints, 1e-6)), 0.0625, 16);
+    // r->compensation = (float)clampd(1 / std::sqrt(std::fmax(power / kCurvePoints, 1e-6)), 0.0625, 16);
+    // Reverb boost (since 2026-12-15): the reverb alone louder, on the same per-block glide as the Post EQ's level.
+    r->compensation = (float)(clampd(1 / std::sqrt(std::fmax(power / kCurvePoints, 1e-6)), 0.0625, 16)
+                              * std::pow(10.0, clampd(s.boost, 0, 12) / 20));
     r->mix = (float)(clampd(s.amount, 0, 100) / 100);
 }
 
@@ -128,7 +132,7 @@ void SGDSPReverbRun(void *state, float *left, float *right, uint32_t frames) {
     std::memcpy(r->dry[1], right, frames * sizeof(float));
     r->engine.process(left, right, left, right, frames);
 
-    // Geode's own mix law, equal power, with the Post EQ's loudness kept even.
+    // Geode's own mix law, equal power, with the Post EQ's loudness kept even and Reverb boost on the reverb (comp).
     const float n = frames ? (float)frames : 1;
     float mix = r->mixNow, mixStep = (r->mix - mix) / n;
     float comp = r->compensationNow, compStep = (r->compensation - comp) / n;
