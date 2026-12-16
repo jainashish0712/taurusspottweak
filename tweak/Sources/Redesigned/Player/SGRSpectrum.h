@@ -11,6 +11,11 @@
 #import <stdint.h>
 
 enum { SGRSpectrumBands = 24 };
+// The Pleasures background's Original style (PlayerPleasures.m; back since 2026-12-16, parked below from 2026-12-09):
+// 96 points spread evenly in frequency from 0 Hz to 22 kHz (or the Nyquist frequency), each 0 ... 1, read as a browser's
+// AnalyserNode with its default settings reads them 60 times a second: the last 2048 samples through a Blackman window,
+// magnitudes smoothed by 0.8 a reading, then -100 ... -30 dB onto a byte (getByteFrequencyData).
+enum { SGRSpectrumLinearPoints = 96 };
 // Parked (2026-12-09): the Pleasures background's first view of the analysis, points spread evenly in frequency
 // from 0 Hz to 22 kHz, each 0 ... 1 as Web Audio's getByteFrequencyData reads it. Spread that way the kick, the bass
 // and most of a voice sat in the first few points, which the lines' taper flattened and the screen's left edge cut
@@ -39,8 +44,8 @@ void SGRSpectrumFeed(const float *samples, uint32_t count, double sampleRate);
 // The last levels into `levels`, low band first; answers how many analyses there have been, so a caller can
 // tell when nothing new came (paused, or the tap never ran).
 uint64_t SGRSpectrumRead(float levels[SGRSpectrumBands]);
-// // The same for the linear points; the same count of analyses.
-// uint64_t SGRSpectrumReadLinear(float points[SGRSpectrumLinearPoints]);
+// The same for the linear points, 0 Hz first. The count is of the bands' analyses, so it only tells sound from none.
+uint64_t SGRSpectrumReadLinear(float points[SGRSpectrumLinearPoints]);
 // The same for the pitch points, lowest first; the same count of analyses.
 uint64_t SGRSpectrumReadPitch(float points[SGRSpectrumPitchPoints]);
 // The middle of a pitch point's range in Hz (fixed, whatever the sample rate), for a lift by octave.

@@ -120,12 +120,13 @@ static char kSGRAutoHideTouchKey;
 // superviews is faded out (so it takes no touches either) and faded again whenever the player or the background
 // is laid out, which catches a cell Spotify brings back or sets visible again. Not from a control, the cover (its
 // sides hold for 2x speed) or the lyrics (a hold there explains a line). Over Pleasures it also comes by itself after
-// a while without a touch (auto-hide, below).
+// a while without a touch (auto-hide, below), and over any background from the bottom row's eye (the hide button, below).
 static const CFTimeInterval kFullscreenHold = 1.5;
 static BOOL sg_fullscreen;
 static __weak UIView *sg_fullscreenHost;
 static NSHashTable<UIView *> *sg_faded;
 static char kSGRFullscreenHoldKey, kFadedAlphaKey;
+static __weak SGRGlyphButton *sg_hideButton;   // the bottom row's eye (below): it stays, to bring the rest back
 
 @interface SGRFullscreenHoldDelegate : NSObject <UIGestureRecognizerDelegate>
 @end
@@ -154,7 +155,8 @@ void SGRPlayerFullscreenApply(void) {
         // holds it never do, or the hold that brings everything back could not be reached.
         for (UIView *v = keep; v.superview && v != host; v = v.superview) {
             for (UIView *sibling in v.superview.subviews) {
-                if (sibling != v && ![host isDescendantOfView:sibling]) [fading addObject:sibling];
+                // if (sibling != v && ![host isDescendantOfView:sibling]) [fading addObject:sibling];
+                if (sibling != v && sibling != sg_hideButton && ![host isDescendantOfView:sibling]) [fading addObject:sibling];
             }
         }
     }
@@ -172,6 +174,7 @@ void SGRPlayerFullscreenApply(void) {
         if (v.alpha != 0) v.alpha = 0;
         [sg_faded addObject:v];
     }
+    SGRPlayerPlaceHideButton(nil);
 }
 
 static void setFullscreen(BOOL on, BOOL animated) {
@@ -193,7 +196,7 @@ static void setFullscreen(BOOL on, BOOL animated) {
 // closing), Pleasures is what shows (no Canvas or moving cover over it) and it plays, with the lyrics closed, nothing
 // presented over the player and VoiceOver off (it cannot reach faded controls); when any of that changes the controls
 // come back, and the wait starts over once it holds again. A hold that starts on auto-hidden controls only brings them
-// back; otherwise the hold works as it did, and its fullscreen ends only by another hold. Switch Control is out as
+// back; otherwise the hold works as it did, and its fullscreen ends only by another hold (or the hide button). Switch Control is out as
 // VoiceOver is, and Low Power Mode too: Pleasures stands still then, so there is nothing to watch.
 static NSTimer *sg_autoHideTimer;
 static BOOL sg_autoHidden;              // the fullscreen is auto-hide's, so a touch ends it
@@ -286,6 +289,7 @@ static void fingersChanged(BOOL down) {
 }
 
 void SGRPlayerAutoHideUpdate(void) {
+    SGRPlayerPlaceHideButton(nil);   // the lyrics opening or closing comes through here
     BOOL allowed = autoHideAllowed();
     if (sg_autoHidden && !allowed) {
         sg_autoHidden = NO;
@@ -295,6 +299,56 @@ void SGRPlayerAutoHideUpdate(void) {
         sg_autoHideWasAllowed = allowed;
         armAutoHide();
     }
+}
+
+// The hold's fullscreen on or off, for the hold and the button.
+static void toggleFullscreen(void) {
+    SGPlayFeedback(SGFeedbackGrab);
+    sg_autoHidden = NO;
+    setFullscreen(!sg_fullscreen, YES);
+    sg_autoHideWasAllowed = autoHideAllowed();
+    armAutoHide();   // a whole wait once the controls are back; nothing while the fullscreen lasts
+}
+
+#pragma mark - the hide button
+
+// The hold's fullscreen on a button, a faint eye in the player's own view at the right of the footer's row, past the
+// queue. It stays there through the fullscreen. Not while the lyrics are open: they would go with the rest.
+static const CGFloat kHideButtonFromEdge = 26, kHideButtonGlyphSize = 18;
+static __weak UIView *sg_footerRow;
+static BOOL sg_pressShowed;   // the press on the button brought auto-hidden controls back (fingersChanged), so it hides nothing
+
+void SGRPlayerPlaceHideButton(UIView *footerRow) {
+    if (footerRow) sg_footerRow = footerRow;
+    UIView *host = sg_fullscreenHost, *row = sg_footerRow;
+    if (!host.window || ![row isDescendantOfView:host]) return;
+    SGRGlyphButton *button = sg_hideButton;
+    if (button.superview != host) {
+        [button removeFromSuperview];
+        button = [SGRGlyphButton buttonWithSymbol:@"eye.slash" pointSize:kHideButtonGlyphSize title:@"Hide controls"];
+        button.alpha = 0;
+        button.glyph.tintColor = SGRPrimary();
+        button.onTap = ^{
+            if (!sg_pressShowed) toggleFullscreen();
+            sg_pressShowed = NO;
+        };
+        // The finger reaches the player's watcher before the button, so this already knows.
+        [button addAction:[UIAction actionWithHandler:^(UIAction *action) { sg_pressShowed = sg_shownByTouch; }] forControlEvents:UIControlEventTouchDown];
+        [host addSubview:button];
+        sg_hideButton = button;
+    }
+    CGPoint at = [row convertPoint:CGPointMake(CGRectGetMaxX(row.bounds) - kHideButtonFromEdge, CGRectGetMidY(row.bounds)) toView:host];
+    // Not with an animation around this (the player opening): it would fly in from where it was made.
+    if (!CGPointEqualToPoint(button.center, at)) [UIView performWithoutAnimation:^{ button.center = at; }];
+    NSString *symbol = sg_fullscreen ? @"eye" : @"eye.slash";
+    if (![button.glyph.symbol isEqualToString:symbol]) {
+        [button.glyph setSymbol:symbol animated:YES];
+        button.accessibilityLabel = button.largeContentTitle = sg_fullscreen ? @"Show controls" : @"Hide controls";
+        button.largeContentImage = button.glyph.image;
+    }
+    CGFloat alpha = SGRPlayerLyricsOpen() ? 0 : MIN(100, MAX(0, SGInt(SGRKeyTuneHideButton, 20))) / 100.0;
+    if (alpha > 0 && host.subviews.lastObject != button) [host bringSubviewToFront:button];
+    if (fabs(button.alpha - alpha) > 0.001) SGRAnimate(SGRMotionFade, ^{ button.alpha = alpha; }, nil);
 }
 
 %hook _TtC19NowPlaying_ViewImpl24NowPlayingViewController
@@ -387,11 +441,7 @@ void SGRPlayerAutoHideUpdate(void) {
     // fooled the time.
     // if (CACurrentMediaTime() - sg_autoShownAt < hold.minimumPressDuration + 0.25) return;
     if (sg_shownByTouch) return;
-    SGPlayFeedback(SGFeedbackGrab);
-    sg_autoHidden = NO;
-    setFullscreen(!sg_fullscreen, YES);
-    sg_autoHideWasAllowed = autoHideAllowed();
-    armAutoHide();   // a whole wait once the hold brings them back; nothing while its fullscreen lasts
+    toggleFullscreen();
 }
 
 %new

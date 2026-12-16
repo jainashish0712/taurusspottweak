@@ -7,9 +7,12 @@
 #import "Shared/Player/NowPlayingExtras.h"
 #import "Shared/Player/PlayerEvents.h"
 #import "Shared/Player/PlayerState.h"
+#import "Shared/Player/SGLastTrack.h"
 #import "NowPlayingBar.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <sys/sysctl.h>
+#import <unistd.h>
 
 static const CGFloat kCardRadius = 24;
 static char kGlassKey, kProgressViewKey, kProgressAlphaKey;
@@ -226,6 +229,11 @@ static const CGFloat kPillHeight = 48, kPillInset = 4, kPillGap = 10, kToggleWid
 - (void)showTitle:(NSString *)title cover:(UIImage *)cover paused:(BOOL)paused;
 // Starts a long title scrolling again (an animation does not outlive the app in the background or the pill being off screen).
 - (void)resumeMarquee;
+// What a card of another shape does its own way (SGREarlyCard).
+- (void)arrange;
+- (void)layoutTitle;
+- (void)opened;
+- (void)toggled;
 @end
 
 static void openPlayer(void);
@@ -279,6 +287,10 @@ static void togglePlayback(void);
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    [self arrange];
+}
+
+- (void)arrange {
     CGRect bounds = self.bounds;
     CGFloat side = bounds.size.height - 2 * kPillInset;
     _open.frame = bounds;
@@ -444,6 +456,194 @@ static void openPlayer(void) {
     SGLog(@"now playing pill: no tap recognizer found on the card to open the player with");
 }
 
+#pragma mark - a card before Spotify has one
+
+// After a cold start Spotify puts its bar up only once its player has said what was playing, seconds after the tab bar.
+// Until then a card of the mod's own stands where the bar was last seen, with the last track on it (SGLastTrack.h). What
+// is tapped on it is passed on when the player and the bar are there, and the card gives way to the bar.
+
+#define kLastCardKey @"spotifyglass.redesign.nowPlayingBar.lastCard"
+static const CFTimeInterval kEarlyCap = 10;
+
+@interface SGREarlyCard : SGRMiniPlayer
+@property (nonatomic, readonly) UILabel *artist;
+@property (nonatomic) CGRect place, coverPlace;   // on the tab bar; on the card
+@property (nonatomic) BOOL wantsOpen, wantsPlay;
+@end
+
+static __weak UIView *sg_tabBar;
+static SGREarlyCard *sg_early;
+static NSTimer *sg_awaitTimer;
+static CFTimeInterval sg_awaitFrom;
+static double sg_loadedAt, sg_tabBarAt, sg_stateAt;   // seconds after the process started
+
+@implementation SGREarlyCard
+
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    // Spotify's two lines on the card, 13 pt each.
+    self.title.font = [UIFont boldSystemFontOfSize:13];
+    _artist = [UILabel new];
+    _artist.font = [UIFont systemFontOfSize:13];
+    _artist.textColor = SGRSecondary();
+    _artist.userInteractionEnabled = NO;
+    [self.contentView addSubview:_artist];
+    return self;
+}
+
+- (void)arrange {
+    CGSize size = self.bounds.size;
+    CGRect cover = self.coverPlace;
+    self.open.frame = self.bounds;
+    self.cover.frame = cover;
+    BOOL rounded = SGFlag(SGRKeyNowPlayingRoundedArtwork, NO);
+    roundView(self.cover, rounded ? MIN(9, cover.size.width * 0.22) : cover.size.width / 2);
+    self.toggle.frame = CGRectMake(size.width - kToggleWidth - 6, 0, kToggleWidth, size.height);
+    CGFloat left = CGRectGetMaxX(cover) + 8, width = MAX(0, CGRectGetMinX(self.toggle.frame) - kPillGap - left);
+    CGFloat title = ceil(self.title.font.lineHeight), artist = _artist.text.length ? ceil(_artist.font.lineHeight) : 0;
+    CGFloat top = (size.height - title - artist) / 2;
+    self.titleClip.frame = CGRectMake(left, top, width, title);
+    _artist.frame = CGRectMake(left, top + title, width, artist);
+    [self layoutTitle];
+}
+
+- (void)opened { self.wantsOpen = YES; }
+
+- (void)toggled {
+    if (hasTrack() && SGKaraokePlayer()) {
+        [super toggled];
+        return;
+    }
+    self.wantsPlay = !self.wantsPlay;
+    self.paused = !self.wantsPlay;
+}
+@end
+
+// A phone that started the app ahead of its first use (iOS does) makes this long; the gaps between the times still tell.
+static double sinceLaunch(void) {
+    struct kinfo_proc info;
+    size_t size = sizeof(info);
+    int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+    if (sysctl(name, 4, &info, &size, NULL, 0) != 0) return 0;
+    struct timeval start = info.kp_proc.p_starttime;
+    return NSDate.date.timeIntervalSince1970 - start.tv_sec - start.tv_usec / 1e6;
+}
+
+// Spotify's bar is up: a track on it, and nothing hiding it on the way to the window.
+static BOOL cardShown(void) {
+    UIView *glass = sg_cardGlass;
+    UIWindow *window = glass.window;
+    if (!window || !sg_cardContent.window || !hasTrack()) return NO;
+    for (UIView *v = sg_cardContent; v; v = v.superview) if (v.hidden || v.alpha < 0.01) return NO;
+    return CGRectContainsRect(window.bounds, [window convertRect:glass.bounds fromView:glass]);
+}
+
+static NSData *smallCover(UIImage *image) {
+    CGFloat scale = 120 / MAX(1, MIN(image.size.width, image.size.height));
+    CGSize size = CGSizeMake(image.size.width * scale, image.size.height * scale);
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1;
+    format.opaque = YES;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    return [renderer JPEGDataWithCompressionQuality:0.85 actions:^(UIGraphicsImageRendererContext *context) {
+        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+    }];
+}
+
+// What the next launch's card needs, kept while the bar stands where it belongs: not minimized, not under the player.
+static void rememberCard(void) {
+    UIView *bar = sg_tabBar, *glass = sg_cardGlass, *artwork = sg_cardArtwork;
+    if (!bar.window || sg_docked || SGPlayerTransitionEnds() > 0 || !cardShown()) return;
+    // A page that hides the tab bar slides it off the screen.
+    if (CGRectGetMaxY([bar convertRect:bar.bounds toView:nil]) > bar.window.bounds.size.height + 1) return;
+    CGFloat side = glass.bounds.size.height - 16;
+    CGRect cover = artwork.window ? [glass convertRect:artwork.bounds fromView:artwork] : CGRectMake(8, 8, side, side);
+    NSMutableDictionary *card = [@{
+        @"card": NSStringFromCGRect([bar convertRect:glass.bounds fromView:glass]),
+        @"cover": NSStringFromCGRect(cover),
+        @"width": @(bar.bounds.size.width),
+    } mutableCopy];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSDictionary *last = [defaults dictionaryForKey:kLastCardKey];
+    NSString *uri = SGURIString(SGPlayerState().track.URI);
+    UIImage *image = currentCover();
+    if (uri && [last[@"uri"] isEqual:uri]) {
+        card[@"uri"] = uri;
+        card[@"image"] = last[@"image"];
+    } else if (uri && image) {
+        card[@"image"] = smallCover(image);
+        if (card[@"image"]) card[@"uri"] = uri;
+    }
+    if (![card isEqualToDictionary:last]) [defaults setObject:card forKey:kLastCardKey];
+}
+
+static SGREarlyCard *earlyCard(UIView *tabBar) {
+    NSDictionary *last = [NSUserDefaults.standardUserDefaults dictionaryForKey:kLastCardKey];
+    SGShownTrack *track = SGShownTrackNow();
+    if (!last || !track.title.length || fabs([last[@"width"] doubleValue] - tabBar.bounds.size.width) > 0.5) return nil;
+    SGREarlyCard *card = [SGREarlyCard new];
+    card.place = CGRectFromString(last[@"card"]);
+    card.coverPlace = CGRectFromString(last[@"cover"]);
+    if (card.place.size.width < 100 || card.place.size.height < 30) return nil;
+    SGShapeGlass(card, MIN(kCardRadius, card.place.size.height / 2), NO);
+    card.artist.text = track.artist;
+    BOOL kept = last[@"image"] && [last[@"uri"] isEqual:track.uri];
+    [card showTitle:track.title cover:kept ? [UIImage imageWithData:last[@"image"]] : nil paused:YES];
+    if (track.artist.length) card.open.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", track.title, track.artist];
+    __weak SGREarlyCard *weakCard = card;
+    if (!kept) SGShownTrackArtwork(track, ^(UIImage *image) { weakCard.cover.image = image; });
+    return card;
+}
+
+// Kept where the bar will stand: the tab bar moves while the launch settles, and with the Offline message under it.
+static void placeEarlyCard(void) {
+    UIView *page = sg_early.superview, *tabBar = sg_tabBar;
+    if (!page || !tabBar.window) return;
+    CGRect frame = [page convertRect:sg_early.place fromView:tabBar];
+    if (!CGRectEqualToRect(sg_early.frame, frame)) sg_early.frame = frame;
+    if (page.subviews.lastObject != sg_early) [page bringSubviewToFront:sg_early];
+}
+
+static void awaitBar(void) {
+    placeEarlyCard();
+    id<SPTPlayer> player = SGKaraokePlayer();
+    if (sg_early.wantsPlay && player && hasTrack()) {
+        sg_early.wantsPlay = NO;
+        SGLog(@"launch: Play was tapped before there was a player, passed on now");
+        if (SGPlayerState().isPaused) [player resume:nil];
+    }
+    BOOL shown = cardShown();
+    if (!shown && !sg_docked && CACurrentMediaTime() - sg_awaitFrom < kEarlyCap) return;
+    [sg_awaitTimer invalidate];
+    sg_awaitTimer = nil;
+    SGREarlyCard *early = sg_early;
+    sg_early = nil;
+    SGLog(@"launch: tweak %.2f s after the process started, tab bar %.2f, player %.2f, bar %@, the mod's card %@", sg_loadedAt, sg_tabBarAt,
+          sg_stateAt, shown ? [NSString stringWithFormat:@"%.2f", sinceLaunch()] : @"not seen", early ? @"stood in" : @"not needed or nothing kept");
+    if (!early) return;
+    if (early.wantsOpen && shown) openPlayer();
+    early.userInteractionEnabled = NO;
+    [UIView animateWithDuration:0.2 animations:^{ early.alpha = 0; } completion:^(BOOL finished) { [early removeFromSuperview]; }];
+}
+
+void SGRNowPlayingBarAwait(UIView *tabBar, UIView *page) {
+    sg_tabBar = tabBar;
+    static BOOL started;
+    if (!started) {
+        started = YES;
+        sg_tabBarAt = sinceLaunch();
+        sg_awaitFrom = CACurrentMediaTime();
+        sg_awaitTimer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) { awaitBar(); }];
+        [NSRunLoop.mainRunLoop addTimer:sg_awaitTimer forMode:NSRunLoopCommonModes];
+    }
+    // Tried on every pass of the wait: the first ones can come before the tab bar has its width.
+    if (page && sg_awaitTimer && !sg_early && !cardShown()) {
+        sg_early = earlyCard(tabBar);
+        if (sg_early) [page addSubview:sg_early];
+    }
+    placeEarlyCard();
+}
+
 @interface SGRMiniPlayerWatcher : NSObject <SGPlayerStateObserver>
 @end
 
@@ -452,6 +652,7 @@ static NSString *sg_miniTrackURI;
 
 @implementation SGRMiniPlayerWatcher
 - (void)playerStateDidChange:(SPTPlayerState *)state {
+    if (!sg_stateAt) sg_stateAt = sinceLaunch();
     NSUInteger refreshGeneration = ++sg_miniRefreshGeneration;
     NSString *trackURI = SGURIString(state.track.URI);
     BOOL trackChanged = ![trackURI isEqualToString:sg_miniTrackURI];
@@ -471,6 +672,7 @@ static NSString *sg_miniTrackURI;
     for (NSNumber *delay in @[@0.3, @1, @2.5]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if (generation == sg_miniTrackGeneration) refreshMini();
+            if (generation == sg_miniTrackGeneration && delay.doubleValue > 2) rememberCard();
         });
     }
 }
@@ -591,6 +793,7 @@ static void styleNowPlayingBar(UIViewController *container) {
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
+    sg_loadedAt = sinceLaunch();
     [NSNotificationCenter.defaultCenter addObserverForName:SGPlayerTransitionNotification
                                                        object:nil
                                                        queue:NSOperationQueue.mainQueue

@@ -762,6 +762,7 @@ static void syncBar(UIView *stockBar) {
     }
     logBarOnce(bar);
     makeRoom(containerOf(stockBar));
+    if (host.window) SGRNowPlayingBarAwait(stockBar, containerOf(stockBar).viewIfLoaded);
 }
 
 #pragma mark - hooks

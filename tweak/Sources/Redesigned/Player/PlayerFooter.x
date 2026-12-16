@@ -341,6 +341,7 @@ static void lowerRow(UIView *row) {
     CGFloat queueFrom = moveTo(arrangedAround(queue, host), queue, CGPointMake(CGRectGetMidX(queue.bounds), CGRectGetMidY(queue.bounds)), host, round(width * (rtl ? kLeading : kTrailing)));
 
     lowerRow(host);
+    SGRPlayerPlaceHideButton(host);
     coverConnect(arrangedAround(connect, host), glyph);
 
     static dispatch_once_t once;
@@ -379,7 +380,13 @@ static void lowerRow(UIView *row) {
     sg_footerStateWatcher = [SGRFooterStateWatcher new];
     SGAddPlayerStateObserver(sg_footerStateWatcher);
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    for (NSNotificationName name in @[UIApplicationDidBecomeActiveNotification, NSUserDefaultsDidChangeNotification]) {
+    // Heard on the writing thread and handed to main without waiting, like the other listeners to settings
+    // (LockScreenMotion.x): Spotify writes settings from background threads as it starts.
+    [center addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        dispatch_async(dispatch_get_main_queue(), ^{ updatePlayerIdleTimer(); });
+    }];
+    // for (NSNotificationName name in @[UIApplicationDidBecomeActiveNotification, NSUserDefaultsDidChangeNotification]) {
+    for (NSNotificationName name in @[UIApplicationDidBecomeActiveNotification]) {
         [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             updatePlayerIdleTimer();
             if (name == UIApplicationDidBecomeActiveNotification) {

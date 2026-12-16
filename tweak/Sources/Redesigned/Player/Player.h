@@ -51,13 +51,17 @@ NSArray<NSString *> *SGRKawarpFrameRates(void);
 #define SGRKeyPleasuresSmooth @"spotifyglass.redesign.pleasures.smooth"
 #define SGRKeyPleasuresGlow @"spotifyglass.redesign.pleasures.glow"
 #define SGRKeyPleasuresSpeed @"spotifyglass.redesign.pleasures.speed"
+// How Pleasures draws since 2026-12-16: 0 Original (unset), the owner's script as it is, every line all of the sound a
+// moment later; 1 Bands, each line a band of the sound. Glow, Speed and Rotation are for both, Thickness and Tuning's
+// range, treble lift, punch and settle for Bands only.
+#define SGRKeyPleasuresStyle @"spotifyglass.redesign.pleasures.style"
 // The way the Pleasures lines lie, in degrees clockwise from level (-180 ... 180, 30 unset): 0 is the album cover's
 // (level, the newest at the bottom), 30 the script's tilt, 90 upright, 180 upside down. Its line count is
-// SGRKeyTunePleasuresLines, now a Pleasures setting (8 ... 60, 18 unset). (Since 2026-12-11: 16 lines always, the
-// bass band at the front, the bottom at 0.)
+// SGRKeyTunePleasuresLines, now a Pleasures setting (8 ... 60, 18 unset). (Since 2026-12-11: 16 lines in Bands, the
+// bass band at the front, the bottom at 0; 25 in Original, the newest there.)
 #define SGRKeyPleasuresRotation @"spotifyglass.redesign.pleasures.rotation"
 // How wide the Pleasures lines are against the script's, in percent (100 ... 400, 200 unset). Since 2026-12-11 there
-// are always 16 lines, one a band, so this took the Lines slider's place.
+// are always 16 lines, one a band, so this took the Lines slider's place. For the Bands style only (2026-12-16).
 #define SGRKeyPleasuresThickness @"spotifyglass.redesign.pleasures.thickness"
 // Player -> Tuning (PlayerSettings.m): values still being tried on the phone. Each goes back to a constant once the
 // owner settles on it. Kawarp's tap beat in percent (0 off), Pleasures' line count (since 2026-12-09 a Pleasures
@@ -86,6 +90,11 @@ NSArray<NSString *> *SGRKawarpFrameRates(void);
 // Fades the controls over Pleasures once that long has passed without a touch, or brings them back when it no longer
 // may (a pause, the lyrics, a Canvas, another background, the player closing). Main thread; cheap enough for layout.
 void SGRPlayerAutoHideUpdate(void);
+// The faint eye at the right of the player's bottom row: a press hides the player's controls, the next brings them back
+// (PlayerGestures.x). Its opacity in percent, 20 unset; 0 takes it away.
+#define SGRKeyTuneHideButton @"spotifyglass.tuning.hideButton"
+// Puts it where `footerRow` is now (the footer's view; nil for the last one given) and shows it if it may show.
+void SGRPlayerPlaceHideButton(UIView *footerRow);
 extern NSNotificationName const SGRPlayerBlurOpacityDidChangeNotification;
 void SGRPlayerApplyBackgroundToField(SGRArtworkField *field, SGRPlayerBackgroundKind kind);
 

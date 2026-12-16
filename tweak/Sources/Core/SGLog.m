@@ -7,7 +7,10 @@ static const void *sg_logQueueKey = &sg_logQueueKey;
 static dispatch_queue_t logQueue(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        sg_logQueue = dispatch_queue_create("spotifyglass.diagnostics.log", DISPATCH_QUEUE_SERIAL);
+        // sg_logQueue = dispatch_queue_create("spotifyglass.diagnostics.log", DISPATCH_QUEUE_SERIAL);
+        // Behind Spotify's own start: a queue with no class of its own writes at the urgency of whoever logs.
+        sg_logQueue = dispatch_queue_create("spotifyglass.diagnostics.log",
+                                            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         dispatch_queue_set_specific(sg_logQueue, sg_logQueueKey, (void *)sg_logQueueKey, NULL);
     });
     return sg_logQueue;
@@ -56,7 +59,8 @@ static void appendLog(NSString *message) {
             return;
         }
         [data appendData:addition];
-        NSUInteger discard = data.length - kLogLimit;
+        // NSUInteger discard = data.length - kLogLimit;   // left it full, so every later line rewrote all 256 KB
+        NSUInteger discard = data.length - kLogLimit / 2;
         const uint8_t *bytes = data.bytes;
         while (discard < data.length && bytes[discard] != '\n') discard++;
         if (discard < data.length) {

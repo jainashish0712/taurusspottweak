@@ -24,3 +24,7 @@ void SGRDockNowPlayingCard(BOOL docked, CGRect row, UIView *host, BOOL animated)
 // Whether a track is playing or paused on the card, so there is something for the minimized pill to show. The glass bar
 // only minimizes while there is, and is left whole otherwise.
 BOOL SGRNowPlayingAvailable(void);
+
+// Told of Spotify's tab bar on each of its passes in a window, `page` being the view it stands on. The first one of a
+// launch puts up a card of the mod's own with the last track played, where the bar was last seen, until Spotify's bar is up.
+void SGRNowPlayingBarAwait(UIView *tabBar, UIView *page);

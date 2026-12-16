@@ -1,3 +1,4 @@
+#import "SGHook.h"
 #import "SGRuntime.h"
 #import "SGLog.h"
 #import "SGPrefs.h"

@@ -1,16 +1,16 @@
 desc: Dynamic bass and reverb!!! v2
 preset_index:4<0,9,1{Room,Studio Small,Studio Medium,Studio Large,Hall,Half Echo,Space Echo,Chaos Echo,Delay,Off}>Reverb preset
-wet_gain:-3.85<-60,0,0.05>Reverb level (dB)
+wet_gain:-5<-60,0,0.05>Reverb level (dB)
 dry_gain:0<-60,0,0.5>Dry level (dB)
 freq:55<10,500,1>Bass cut-off frequency (Hz)
-qFactor:0.1<0.01,10,0.01>Bass Q factor
+qFactor:0.25<0.01,10,0.01>Bass Q factor
 threshold:5<-30,20,0.1>Bass threshold (dB)
 maxBoost:6<0,35,1>Bass maximum boost (dB)
 
-// v2 of "Dynamic bass and reverb!!!": the same sound at the defaults, but every slider now takes effect while
-// playing. @init only sets up memory; @slider (run at load and on every slider move) works out the settings.
-// The defaults are what the original played in spoti.pw: Hall, reverb -3.85 dB, dry 0 dB, 55 Hz, Q 0.1,
-// threshold 5 dB, maximum boost 6 dB.
+// v2 of "Dynamic bass and reverb!!!": every slider now takes effect while playing. @init only sets up memory;
+// @slider (run at load and on every slider move) works out the settings.
+// The defaults are the owner's pick of 2026-12-16: Hall, reverb -5 dB, dry 0 dB, Q 0.25. What the original played in
+// spoti.pw was reverb -3.85 dB and Q 0.1, the rest the same: at that Q the bass boost was too small to hear.
 
 @init
 function db2mag(db)

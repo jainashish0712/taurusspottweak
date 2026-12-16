@@ -1,7 +1,15 @@
 // Player redesign: the Pleasures background, a port of the owner's Unknown Pleasures WebGL visualizer
 // (unknown_pleasures_webgl.js). Twenty-five lines of the spectrum stacked in perspective and turned 30 degrees, the
 // newest at the front, each a thick soft-edged ribbon in the cover's colour (older lines more saturated), with a bloom
-// over them. Here the turn is Player -> Pleasures' Rotation (and until 2026-12-11 the count, 8 ... 60, was its Lines;
+// over them.
+//
+// Two styles since 2026-12-16 (Player -> Pleasures -> Style). Original, the default, is the script as it is: its sound
+// (SGRSpectrumReadLinear), its geometry (originalLines), its steps and its glow, at the proportions it has on a
+// 1920 x 1080 canvas. Its every line is all of the sound a moment later, the bass at the left end; on a phone held
+// upright what lies under about 700 Hz is off the screen's left edge, as it would be in the script. Not in the script,
+// so not known to match: the kick it was handed (here updateKick) and its canvas's size. Bands is everything below.
+//
+// In Bands the turn is Player -> Pleasures' Rotation (and until 2026-12-11 the count, 8 ... 60, was its Lines;
 // "newest at the front" and "older lines" above are the script's, not this file's since then).
 //
 // Since 2026-12-11 each line is a band of the sound instead of a moment of all of it: 16 lines, one for each of
@@ -63,9 +71,14 @@ enum {
     kPoints = 4 * kHistory,                            // points a line: each level kept once either side of the middle
     kEase = 4,                                         // points over which the top pitch point eases into the flat ends
     kFloatsPerLine = (kPoints - 1) * 6 * 3,            // two triangles a segment, x y edge a vertex
+    kOriginalLines = 25,                               // the Original style: the script's historySize and dataPoints
+    kOriginalPoints = SGRSpectrumLinearPoints,
     kInFlight = 3,
     kBlurPasses = 8,                                   // 4 x (horizontal, vertical)
 };
+// Both styles share the vertex buffers, lineQuads' scratch and the palette, sized for the larger of the two.
+_Static_assert(kOriginalLines >= kMostLines && kOriginalPoints <= kPoints
+               && kOriginalLines * (kOriginalPoints - 1) <= kMostLines * (kPoints - 1), "the Original style must fit");
 // The script's constants.
 // static const float kRotation = (float)(M_PI / 6), kDepth = 2, kGlowIntensity = 5;
 // The turn is Player -> Pleasures -> Rotation now (SGRKeyPleasuresRotation), the script's 30 degrees unset.
@@ -76,11 +89,12 @@ static const NSInteger kDefaultRotation = 30;
 // the sound is analysed about 43 times a second (SGRSpectrum.m), so pushing faster would draw neighbours alike; more
 // lines sit closer and pass back more slowly instead (Speed can still push them faster).
 // Since 2026-12-11 the lines no longer pass back (each is a band), so this is how many levels a second each band's
-// ripple moves out by, about one an analysis.
+// ripple moves out by, about one an analysis. (In the Original style it is the script's: lines pushed a second.)
 static const double kLinesPerSecond = 0.7 * 60;
 // static const int kDefaultLines = 18;
 // The script drew in canvas pixels, amplitude 200 and width 8 at the front; those read as tuned for a 1080p canvas,
 // so lengths scale with the scene's size against one that size (kReferenceSize: the script's `size` at 1920 x 1080).
+// (That is 2533 really. Bands was tuned by eye with 2400, so it keeps it; Original works its own out: originalUnit.)
 static const float kReferenceSize = 2400;
 // The kick: bass over its recent level, rising at once, falling over this long.
 static const double kKickFall = 0.15;
@@ -190,6 +204,50 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     return (size_t)(out - start);
 }
 
+// The script's `size` for a canvas turned by `rotation`: what the turned scene must span to cover it.
+static float originalSize(float width, float height, float rotation) {
+    const float c = fabsf(cosf(rotation)), s = fabsf(sinf(rotation));
+    return fmaxf(width * c + height * s, width * s + height * c) * 1.15f;
+}
+
+// Pixels here for one of the script's canvas pixels: its lengths (amplitude 200, width 8, the blur) are fixed ones, so
+// the screen stands in for a canvas of its own shape as large as a 1920 x 1080 one. Not by the Rotation set: the canvas
+// would not change with it.
+static float originalUnit(float width, float height) {
+    const float turn = (float)(M_PI / 6);
+    return originalSize(width, height, turn) / originalSize(1920, 1080, turn);
+}
+
+// The script's draw(), its geometry as it is: each line all of the sound, the newest (moments[latest]) at the front.
+// `visible` is the screen's part of `height`. Line i of `starts` and `counts` is the i-th oldest, as the palette's.
+static void originalLines(float moments[kOriginalLines][kOriginalPoints], int latest, float kick, float rotation,
+                          float width, float height, float visible, float *out, size_t *starts, size_t *counts) {
+    const float cosR = cosf(rotation), sinR = sinf(rotation);
+    const float size = originalSize(width, visible, rotation), unit = originalUnit(width, visible);
+    const float horizonY = size * 0.05f, frontY = size * 0.9f;
+    const float B = (frontY - horizonY) / (1 - 1 / (1 + kDepth)), A = frontY - B;
+    simd_float2 points[kOriginalPoints];
+    size_t at = 0;
+    for (int i = kOriginalLines - 1; i >= 0; i--) {
+        const float *line = moments[(latest + 1 + i) % kOriginalLines];
+        const float scale = 1 / (1 + (1 - (float)i / (kOriginalLines - 1)) * kDepth), y = A + B * scale;
+        const float lw = size * scale * 1.5f, margin = (size - lw) * 0.5f, amp = 200 * scale * unit;
+        const float thickness = fmaxf(1, 8 * scale + kick * 3) * unit / 2;
+        for (int j = 0; j < kOriginalPoints; j++) {
+            float dx = margin + (float)j / (kOriginalPoints - 1) * lw - size / 2, dy = y - line[j] * amp - size / 2;
+            points[j] = simd_make_float2(dx * cosR - dy * sinR + width / 2, dx * sinR + dy * cosR + visible / 2);
+        }
+        starts[i] = at;
+        counts[i] = lineQuads(points, kOriginalPoints, thickness, width, height, out + at);
+        at += counts[i];
+    }
+}
+
+// Player -> Pleasures -> Rotation, in radians.
+static float rotationSet(void) {
+    return (float)(MIN(180, MAX(-180, SGInt(SGRKeyPleasuresRotation, kDefaultRotation))) * M_PI / 180);
+}
+
 @interface SGRPleasuresView : UIView <SGPlayerStateObserver>
 @property (nonatomic, readonly) BOOL blurred;
 // The screen's height in points: the view runs on past it (the field's bleed), and the lines are laid out over the
@@ -225,10 +283,14 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     uint64_t _generation;     // the last analysis read, and when it was new
     CFTimeInterval _heard;
     int _lines, _newest;
+    BOOL _original;           // the style drawn: Original, or Bands (all of the above)
+    float _moments[kOriginalLines][kOriginalPoints];   // Original's lines, a ring; _latest is where the last push went
+    int _latest;
     simd_float3 _colour;      // the cover's, before the palette's ramp
     double _sincePush;        // 0 ... 1: how far it is from the last push to the next
     float _kick, _bassRecent;
-    simd_float3 _palette[kMostLines];
+    // simd_float3 _palette[kMostLines];
+    simd_float3 _palette[kOriginalLines];
 
     CADisplayLink *_link;
     CFTimeInterval _lastFrameTime;
@@ -290,8 +352,10 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     _peak = SGRSpectrumFloor;
     [self forgetBands];
     // _lines = kDefaultLines;
-    _lines = kMostLines;
-    [self setColour:simd_make_float3(0.9f, 0.9f, 0.95f)];
+    // _lines = kMostLines;
+    // [self setColour:simd_make_float3(0.9f, 0.9f, 0.95f)];
+    _colour = simd_make_float3(0.9f, 0.9f, 0.95f);
+    [self readStyle];
 
     _lyricsBlur = [[UIVisualEffectView alloc] initWithEffect:nil];
     _lyricsBlur.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
@@ -364,15 +428,31 @@ static size_t lineQuads(const simd_float2 *points, int n, float thickness, float
     return _linePipeline && _blurPipeline && _compositePipeline && _sampler;
 }
 
-// The scene at the drawable's size with mipmaps (the glow reads level 2), the glow's two at a quarter of it.
+// The screen's part of the drawable's `height`: all of it without a screenHeight (the settings preview).
+- (float)visibleOf:(float)height {
+    return _screenHeight > 0 && self.bounds.size.height > 0
+        ? fminf(height, (float)(_screenHeight * height / self.bounds.size.height)) : height;
+}
+
+// The scene at the drawable's size with mipmaps (the glow reads level 2), the glow's two at a quarter of it. In the
+// Original style the glow's are half the script's canvas, so its blur steps reach as far on the screen as they did there.
 - (void)makeTexturesForSize:(CGSize)size {
     NSUInteger w = (NSUInteger)size.width, h = (NSUInteger)size.height;
-    if (!w || !h || (_scene.width == w && _scene.height == h)) return;
+    // if (!w || !h || (_scene.width == w && _scene.height == h)) return;
+    if (!w || !h) return;
+    NSUInteger gw = MAX(1, (w + 3) / 4), gh = MAX(1, (h + 3) / 4);
+    if (_original) {
+        float half = 2 * originalUnit(w, [self visibleOf:h]);
+        gw = MAX(1, (NSUInteger)lroundf(w / half));
+        gh = MAX(1, (NSUInteger)lroundf(h / half));
+    }
+    if (_scene.width == w && _scene.height == h && _glowA.width == gw && _glowA.height == gh) return;
     MTLTextureDescriptor *scene = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:YES];
     scene.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
     scene.storageMode = MTLStorageModePrivate;
     MTLTextureDescriptor *glow = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                                                    width:MAX(1, (w + 3) / 4) height:MAX(1, (h + 3) / 4) mipmapped:NO];
+                                                                                    // width:MAX(1, (w + 3) / 4) height:MAX(1, (h + 3) / 4) mipmapped:NO];
+                                                                                    width:gw height:gh mipmapped:NO];
     glow.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
     glow.storageMode = MTLStorageModePrivate;
     _scene = [_device newTextureWithDescriptor:scene];
@@ -546,6 +626,7 @@ static UIColor *vividColour(UIImage *image) {
             _generation = SGRSpectrumReadPitch(old);
             _heard = 0;
             // So are the rings' last levels (since 2026-12-11): without this they rippled on out for a second.
+            // (Original's _moments stay: the script keeps its lines over a pause and goes on from them.)
             memset(_history, 0, sizeof _history);
             [self forgetBands];   // and the bands' loud and quiet levels (since 2026-12-15)
         }
@@ -558,6 +639,34 @@ static UIColor *vividColour(UIImage *image) {
 }
 
 #pragma mark - a frame
+
+// Player -> Pleasures -> Style: 0 Original (unset), 1 Bands. A new one starts flat, its palette ramped over its lines.
+- (void)readStyle {
+    BOOL original = SGInt(SGRKeyPleasuresStyle, 0) == 0;
+    if (_lines && original == _original) return;
+    _original = original;
+    _lines = original ? kOriginalLines : kMostLines;
+    memset(_moments, 0, sizeof _moments);
+    memset(_history, 0, sizeof _history);
+    [self forgetBands];
+    [self setColour:_colour];
+}
+
+// Original's push, the script's: the sound as it is now, each point tapered to nothing at the line's ends.
+- (void)pushMomentAt:(CFTimeInterval)now {
+    _latest = (_latest + 1) % kOriginalLines;
+    float points[kOriginalPoints];
+    uint64_t generation = SGRSpectrumReadLinear(points);
+    if (generation != _generation) {
+        _generation = generation;
+        _heard = now;
+    }
+    BOOL silent = now - _heard > kStale;
+    for (int i = 0; i < kOriginalPoints; i++) {
+        float p = fabsf((float)i / (kOriginalPoints - 1) - 0.5f) * 2;
+        _moments[_latest][i] = silent ? 0 : points[i] * (1 - p * p * p);
+    }
+}
 
 // - (void)pushLine {
 //     _newest = (_newest + 1) % _lines;
@@ -638,7 +747,10 @@ static UIColor *vividColour(UIImage *image) {
 
 - (void)tick:(CADisplayLink *)link {
     CGSize size = _metalLayer.drawableSize;
-    if (!_scene || size.width <= 0 || size.height <= 0) return;
+    [self readStyle];
+    [self makeTexturesForSize:size];   // a new style's glow has another size
+    // if (!_scene || size.width <= 0 || size.height <= 0) return;
+    if (!_scene || !_glowA || !_glowB || size.width <= 0 || size.height <= 0) return;
     CFTimeInterval now = link.timestamp;
     double dt = _lastFrameTime ? MIN(now - _lastFrameTime, 0.1) : link.duration;
     _lastFrameTime = now;
@@ -661,7 +773,9 @@ static UIColor *vividColour(UIImage *image) {
     while (_sincePush >= 1) {
         _sincePush -= 1;
         // [self pushLine];
-        [self pushLine:1 / pushesPerSecond at:now];
+        // [self pushLine:1 / pushesPerSecond at:now];
+        if (_original) [self pushMomentAt:now];
+        else [self pushLine:1 / pushesPerSecond at:now];
     }
     [self updateKick:dt];
 
@@ -673,8 +787,12 @@ static UIColor *vividColour(UIImage *image) {
         return;
     }
     id<MTLBuffer> buffer = _vertices[_frame++ % kInFlight];
-    size_t lineStart[kMostLines], lineFloats[kMostLines];
-    [self buildLines:(float *)buffer.contents width:(float)size.width height:(float)size.height starts:lineStart counts:lineFloats];
+    // size_t lineStart[kMostLines], lineFloats[kMostLines];
+    // [self buildLines:(float *)buffer.contents width:(float)size.width height:(float)size.height starts:lineStart counts:lineFloats];
+    size_t lineStart[kOriginalLines], lineFloats[kOriginalLines];
+    const float width = (float)size.width, height = (float)size.height, visible = [self visibleOf:height];
+    if (_original) originalLines(_moments, _latest, _kick, rotationSet(), width, height, visible, buffer.contents, lineStart, lineFloats);
+    else [self buildLines:(float *)buffer.contents width:width height:height starts:lineStart counts:lineFloats];
 
     id<MTLCommandBuffer> cmd = [_queue commandBuffer];
     dispatch_semaphore_t inFlight = _inFlight;
@@ -704,8 +822,14 @@ static UIColor *vividColour(UIImage *image) {
 
     // 2. The glow, ping-ponging at a quarter size; the first pass reads the scene's quarter-size level. Its spread is
     // halved against the script's half-size blur, so the glow reaches as far on screen.
+    // In the Original style as the script has it: a plain copy down first (a blur of no spread, from the scene's level
+    // nearest half a canvas pixel's size), then the 8 passes at their full spread.
     id<MTLTexture> read = _scene, write = _glowA;
-    for (int i = 0; i < kBlurPasses; i++) {
+    const int copies = _original ? 1 : 0;
+    const float sceneLevel = _original ? fmaxf(0, log2f(originalUnit(width, visible))) : 2.0f;
+    // for (int i = 0; i < kBlurPasses; i++) {
+    for (int step = 0; step < copies + kBlurPasses; step++) {
+        const int i = step - copies;   // -1: the copy
         BOOL horizontal = (i % 2) == 0;
         pass = [MTLRenderPassDescriptor renderPassDescriptor];
         pass.colorAttachments[0].texture = write;
@@ -718,8 +842,10 @@ static UIColor *vividColour(UIImage *image) {
         struct BlurUniforms u = {
             .texel = simd_make_float2(1.0f / write.width, 1.0f / write.height),
             .direction = horizontal ? simd_make_float2(1, 0) : simd_make_float2(0, 1),
-            .spread = (1.0f + i * 0.75f) * 0.5f,
-            .lod = i == 0 ? 2.0f : 0.0f,
+            // .spread = (1.0f + i * 0.75f) * 0.5f,
+            // .lod = i == 0 ? 2.0f : 0.0f,
+            .spread = i < 0 ? 0.0f : (1.0f + i * 0.75f) * (_original ? 1.0f : 0.5f),
+            .lod = step == 0 ? sceneLevel : 0.0f,
         };
         [enc setFragmentBytes:&u length:sizeof u atIndex:0];
         [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
@@ -755,14 +881,16 @@ static UIColor *vividColour(UIImage *image) {
 // line i is band _lines - 1 - i, and the easing runs along the line: see below.)
 - (void)buildLines:(float *)out width:(float)width height:(float)height starts:(size_t *)starts counts:(size_t *)counts {
     // const float cosR = cosf(kRotation), sinR = sinf(kRotation);
-    const float rotation = (float)(MIN(180, MAX(-180, SGInt(SGRKeyPleasuresRotation, kDefaultRotation))) * M_PI / 180);
+    // const float rotation = (float)(MIN(180, MAX(-180, SGInt(SGRKeyPleasuresRotation, kDefaultRotation))) * M_PI / 180);
+    const float rotation = rotationSet();
     const float cosR = cosf(rotation), sinR = sinf(rotation);
     // The screen's part of the view, in pixels. The view runs the field's kBleed.bottom (600 pt) past the screen, as
     // Kawarp's does, and was laid out whole: its middle sat 300 pt under the screen's, and on a 393 x 852 pt screen at
     // 30 degrees only 4 or 5 of 16 lines (by two scripts) had their middles on it. Laid out over the screen's height instead (the lines
     // still draw on past it, for a scroll to show). Found 2026-12-11.
-    const float visible = _screenHeight > 0 && self.bounds.size.height > 0
-        ? fminf(height, (float)(_screenHeight * height / self.bounds.size.height)) : height;
+    // const float visible = _screenHeight > 0 && self.bounds.size.height > 0
+    //     ? fminf(height, (float)(_screenHeight * height / self.bounds.size.height)) : height;
+    const float visible = [self visibleOf:height];
     // const float size = fmaxf(fabsf(width * cosR) + fabsf(height * sinR), fabsf(width * sinR) + fabsf(height * cosR)) * 1.15f;
     const float size = fmaxf(fabsf(width * cosR) + fabsf(visible * sinR), fabsf(width * sinR) + fabsf(visible * cosR)) * 1.15f;
     const float unit = size / kReferenceSize;

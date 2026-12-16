@@ -482,6 +482,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         return kind == SGRPlayerBackgroundPleasures;
     };
     void (^refreshPleasures)(void) = ^{ SGRPlayerPleasuresUpdate(); };
+    BOOL (^pleasuresBands)(void) = ^BOOL { return pleasuresBackdrop() && SGInt(SGRKeyPleasuresStyle, 0) != 0; };
     void (^refreshKawarp)(void) = ^{
         [weakShowcase reloadBackgroundAnimated:NO];
     };
@@ -590,14 +591,20 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
     SGModRow *smooth = SGSwitchRow(@"Smooth", @"120 frames a second instead of 60", SGRKeyPleasuresSmooth);
     smooth.visible = pleasuresBackdrop;
     smooth.changed = ^(BOOL on) { (void)on; SGRPlayerPleasuresUpdate(); };
+    SGModRow *pleasuresStyle = SGChoiceRow(@"Style", @"The original script's look, or a line for each band of the sound",
+                                           SGRKeyPleasuresStyle, @[@"Original", @"Bands"], 0);
+    pleasuresStyle.visible = pleasuresBackdrop;
+    pleasuresStyle.chosen = ^(NSInteger index) { (void)index; refreshPleasures(); };
     NSArray<SGModRow *> *pleasuresRows = @[
+        pleasuresStyle,
         smooth,
         kawarpSlider(@"Glow", SGRKeyPleasuresGlow, 0.0, 2.0, 0.05, 1.0, 100.0, @"%.0f%%", pleasuresBackdrop, refreshPleasures),
         kawarpSlider(@"Speed", SGRKeyPleasuresSpeed, 0.1, 3.0, 0.1, 1.0, 100.0, @"%.1f×", pleasuresBackdrop, refreshPleasures),
         // // Was Player -> Tuning -> Pleasures lines (8 ... 25); the same key, so a value set there carries over.
         // kawarpSlider(@"Lines", SGRKeyTunePleasuresLines, 8.0, 60.0, 1.0, 18.0, 1.0, @"%.0f", pleasuresBackdrop, refreshPleasures),
         // Since 2026-12-11 16 lines always, one a band; Thickness takes Lines' place.
-        kawarpSlider(@"Thickness", SGRKeyPleasuresThickness, 1.0, 4.0, 0.1, 2.0, 100.0, @"%.1f×", pleasuresBackdrop, refreshPleasures),
+        // kawarpSlider(@"Thickness", SGRKeyPleasuresThickness, 1.0, 4.0, 0.1, 2.0, 100.0, @"%.1f×", pleasuresBackdrop, refreshPleasures),
+        kawarpSlider(@"Thickness", SGRKeyPleasuresThickness, 1.0, 4.0, 0.1, 2.0, 100.0, @"%.1f×", pleasuresBands, refreshPleasures),
         kawarpSlider(@"Rotation", SGRKeyPleasuresRotation, -180.0, 180.0, 1.0, 30.0, 1.0, @"%.0f°", pleasuresBackdrop, refreshPleasures),
     ];
 
@@ -636,12 +643,20 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         //             @"past 25, pass back more slowly (raise Speed to keep their pace). Rotation turns them: 0° lies level "
         //             @"with the newest at the bottom, 30° (the original) runs them from bottom left to top right, -30° from "
         //             @"bottom right to top left, 90° stands them upright, 180° turns them upside down."),
-        SGNotedSection(@"Pleasures", pleasuresRows, @"Each of the 16 lines is a band of the sound: the bass at the front, the "
-                    @"treble at the back. The middle of a line shows its band over the last second or so, the newest in the "
-                    @"middle, moving outward; Speed is how fast. Smooth runs at 120 frames a second on a ProMotion screen when "
+        // SGNotedSection(@"Pleasures", pleasuresRows, @"Each of the 16 lines is a band of the sound: the bass at the front, the "
+        //             @"treble at the back. The middle of a line shows its band over the last second or so, the newest in the "
+        //             @"middle, moving outward; Speed is how fast. Smooth runs at 120 frames a second on a ProMotion screen when "
+        //             @"highfpslib is in the same build; it uses more battery and can warm the phone. Rotation turns the lines: "
+        //             @"0° lies level with the bass at the bottom, 30° (the original) runs them from bottom left to top right, "
+        //             @"-30° from bottom right to top left, 90° stands them upright, 180° turns them upside down."),
+        SGNotedSection(@"Pleasures", pleasuresRows, @"Original is the script's own look: 25 lines, each the whole sound a moment "
+                    @"later, the newest at the front, thicker and brighter on a kick. It matches the script with Glow at 100%, Speed at "
+                    @"1.0× and Rotation at 30°. Bands gives each of 16 lines its own part of the sound, the bass at the front "
+                    @"and the treble at the back, moving outward from its middle. Speed is how fast the shapes travel. "
+                    @"Smooth runs at 120 frames a second on a ProMotion screen when "
                     @"highfpslib is in the same build; it uses more battery and can warm the phone. Rotation turns the lines: "
-                    @"0° lies level with the bass at the bottom, 30° (the original) runs them from bottom left to top right, "
-                    @"-30° from bottom right to top left, 90° stands them upright, 180° turns them upside down."),
+                    @"0° lies level with the front line at the bottom, 30° has the front at the bottom left and the back at "
+                    @"the top right, -30° the front at the bottom right, 90° stands them upright, 180° turns them upside down."),
         SGNotedSection(@"Kawarp", kawarpRows, @"Kawarp domain warping and Kawase blur parameters. Tap the album thumbnail in the player to toggle its visibility."),
         SGNotedSection(@"Background opacity", blur, @"Lower opacity makes each background layer more transparent. "
                     @"Canvas and lyrics sliders reduce blur strength directly; at 0% the blur is fully transparent."),
@@ -680,7 +695,8 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
             kawarpSlider(@"Pleasures treble lift", SGRKeyTunePleasuresLift, 0.0, 6.0, 0.5, 3.0, 10.0, @"%.1f dB/oct", always, nil),
             kawarpSlider(@"Pleasures punch", SGRKeyTunePleasuresPunch, 6.0, 24.0, 1.0, 12.0, 1.0, @"%.0f dB", always, nil),
             kawarpSlider(@"Pleasures settle", SGRKeyTunePleasuresSettle, 1.0, 10.0, 0.5, 3.0, 10.0, @"%.1f dB/s", always, nil),
-            kawarpSlider(@"Pleasures auto-hide", SGRKeyTuneAutoHide, 0.0, 15.0, 1.0, 5.0, 1.0, @"%.0f s", always, nil)],
+            kawarpSlider(@"Pleasures auto-hide", SGRKeyTuneAutoHide, 0.0, 15.0, 1.0, 5.0, 1.0, @"%.0f s", always, nil),
+            kawarpSlider(@"Hide button opacity", SGRKeyTuneHideButton, 0.0, 100.0, 5.0, 20.0, 1.0, @"%.0f%%", always, ^{ SGRPlayerPlaceHideButton(nil); })],
                        // @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
                        // @"player next lays out. Once a value is settled it becomes the default and its row goes."),
                        // @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
@@ -696,14 +712,18 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
                        // @"Once a value is settled it becomes the default and its row goes."),
                        @"Values still being tried. Tap beat 0 turns Kawarp's tap off; the controls inset applies when the "
                        @"player next lays out. Fill height is how far down the screen the Fill background's cover reaches "
-                       @"before it fades (it was 62%). Each Pleasures line moves between its own band's recent loud and "
-                       @"quiet levels. Pleasures range is how far under the song's loudest moment a band can be and still "
+                       @"before it fades (it was 62%). "
+                       // @"Each Pleasures line moves between its own band's recent loud and "
+                       // @"quiet levels. Pleasures range is how far under the song's loudest moment a band can be and still "
+                       @"Pleasures range, treble lift, punch and settle are for its Bands style, where each line moves between "
+                       @"its own band's recent loud and quiet levels. Pleasures range is how far under the song's loudest moment a band can be and still "
                        @"move its line: more shows quieter bands, less only the loudest. Treble lift makes the highs' lines, "
                        @"such as hi-hats', bigger against the bass. Punch is the least change in loudness that takes a line "
                        @"from bottom to top: less makes every line jump more. Settle is how fast a line gets back to full "
                        @"movement after a quiet part. Pleasures auto-hide fades the player's controls over "
                        @"Pleasures after that many seconds without a touch while it plays (0 is off; never with VoiceOver, "
-                       @"Switch Control or Low Power Mode on); a tap brings them back. "
+                       @"Switch Control or Low Power Mode on); a tap brings them back. Hide button opacity is for the eye at the "
+                       @"bottom right of the player, which hides everything but the background and brings it back (0% takes it away). "
                        @"Once a value is settled it becomes the default and its row goes."),
         SGNotedSection(@"Mini player", SGRNowPlayingBarRows(),
                        @"Apple Music style moves the now playing bar in between two tabs as you scroll down. "
