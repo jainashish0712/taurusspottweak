@@ -64,7 +64,28 @@ jobs:
           path: out/spotifyglass.dylib
           if-no-files-found: error
 
-  # Only this job can write, and only for a published release.
+  # The owner's phone shortcut downloads releases/latest/download/spotifyglass.dylib into LiveContainer. Every push to
+  # this branch replaces the one `latest-build` release (marked Latest), so builds don't pile up as releases.
+  latest-build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/separate-dsp-and-stem'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: spotifyglass.dylib
+      - name: Replace the latest-build release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Missing on the first run; a real failure shows up as the create below failing.
+          gh release delete latest-build --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+          gh release create latest-build spotifyglass.dylib --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Latest build ($GITHUB_REF_NAME)" --notes "Built from $GITHUB_SHA." --latest
+
+  # Writes only for a published release.
   release:
     if: github.event_name == 'release'
     needs: build
