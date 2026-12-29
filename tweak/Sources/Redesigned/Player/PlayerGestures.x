@@ -93,7 +93,18 @@
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    if ([gestureRecognizer isKindOfClass:UIScreenEdgePanGestureRecognizer.class]) {
+        return [otherGestureRecognizer isKindOfClass:SGRTouchWatcher.class] ||
+               [otherGestureRecognizer isKindOfClass:SGRFingerWatcher.class];
+    }
     return YES;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    if (![gestureRecognizer isKindOfClass:UIScreenEdgePanGestureRecognizer.class]) return NO;
+    if ([otherGestureRecognizer isKindOfClass:UIScreenEdgePanGestureRecognizer.class]) return NO;
+    return [otherGestureRecognizer isKindOfClass:UIPanGestureRecognizer.class] ||
+           [otherGestureRecognizer isKindOfClass:UISwipeGestureRecognizer.class];
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
@@ -362,7 +373,7 @@ void SGRPlayerPlaceHideButton(UIView *footerRow) {
         UIScreenEdgePanGestureRecognizer *edgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_handleStemsEdgePan:)];
         edgePan.edges = UIRectEdgeRight;
         edgePan.delegate = [SGRStemsEdgeGestureDelegate sharedDelegate];
-        edgePan.cancelsTouchesInView = NO;
+        edgePan.cancelsTouchesInView = YES;
         [host addGestureRecognizer:edgePan];
         objc_setAssociatedObject(host, &kSGRStemsEdgeGestureKey, edgePan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -372,7 +383,7 @@ void SGRPlayerPlaceHideButton(UIView *footerRow) {
         UIScreenEdgePanGestureRecognizer *leftEdgePan = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_handleAudioEffectsEdgePan:)];
         leftEdgePan.edges = UIRectEdgeLeft;
         leftEdgePan.delegate = [SGRStemsEdgeGestureDelegate sharedDelegate];
-        leftEdgePan.cancelsTouchesInView = NO;
+        leftEdgePan.cancelsTouchesInView = YES;
         [host addGestureRecognizer:leftEdgePan];
         objc_setAssociatedObject(host, &kSGRAudioEffectsEdgeGestureKey, leftEdgePan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
